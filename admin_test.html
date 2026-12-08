@@ -1211,8 +1211,8 @@ function renderRow(sess,res){
   const rowKey=sess.id+(res?.scale_id||'');
   return`<tr>
     <td><input type='checkbox' class='chk row-chk' data-key='${rowKey}' data-sess='${sess.id}' data-scale='${res?.scale_id||''}' data-id='${resId}' onchange='updateDelBar()'></td>
-    <td style="font-size:12px;white-space:nowrap;color:#888">
-      ${ts}<br>
+    <td style="font-size:12px;white-space:nowrap;color:#888;padding-left:4px;padding-right:4px">
+      <div style="font-size:18px;line-height:17px;font-weight:700;color:#444;letter-spacing:-0.5px;font-variant-numeric:tabular-nums">${ts}</div>
       <button class="btn sm" style="margin-top:3px;font-size:12px;color:#2563eb;border-color:#bfdbfe" 
         onclick="copySessionAll('${sess.id}')">전체복사</button><br>
       <button class="btn sm" style="margin-top:3px;font-size:12px;color:#059669;border-color:#a7f3d0" 
@@ -1337,7 +1337,7 @@ async function saveSessionPDF(sessId){
   .section{margin-bottom:2rem;padding-bottom:1rem;border-bottom:1px solid #f0f0f0}
   .qr-box{text-align:center}
   .qr-box p{font-size:10px;color:#aaa;margin-top:4px}
-  @media print{.no-print{display:none}body{padding:1rem}.section{page-break-inside:avoid}}
+  @media print{.no-print{display:none}body{padding:1rem}.top-bar{margin-bottom:.8rem;padding-bottom:.6rem}.section{page-break-inside:auto;break-inside:auto}.result-box,.qa,.comment,.copy,img{page-break-inside:avoid;break-inside:avoid}h2,h3{page-break-after:avoid;break-after:avoid}}
   
 .panic-wrap{padding:1rem 1.5rem;max-width:620px;margin:0 auto}
 .panic-section{margin-bottom:1.5rem}
