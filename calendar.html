@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A4 달력</title>
+<style>
+  * { box-sizing:border-box; }
+  :root {
+    --fs-hd: 44px;     /* 년월 글자 크기 */
+    --fs-day: 30px;    /* 일반 글자(날짜) 크기 */
+    --fs-hn: 12px;     /* 공휴일 이름 글자 크기 */
+    --sx: 1;
+  }
+  body {
+    font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
+    background:#f4f6fb; margin:0; padding:20px;
+  }
+
+  /* ===== 상단 도구 막대 ===== */
+  .toolbar {
+    max-width:1100px; margin:0 auto 16px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+    background:#fff; border:1px solid #e4e8f0; border-radius:12px; padding:10px 12px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.05);
+  }
+  .toolbar button {
+    border:1px solid #ddd; background:#fff; border-radius:7px; padding:6px 12px;
+    font-size:14px; font-weight:700; color:#555; cursor:pointer; transition:all .12s;
+  }
+  .toolbar button:hover { background:#f4f6fb; border-color:#c7d2fe; color:#4338ca; }
+  .toolbar button.primary { background:#7c3aed; border-color:#7c3aed; color:#fff; }
+  .toolbar button.primary:hover { background:#6d28d9; }
+  .toolbar .label { font-size:16px; font-weight:800; color:#333; min-width:110px; text-align:center; }
+  .toolbar .spacer { flex:1; }
+
+  /* ===== 설정 패널 ===== */
+  .settings {
+    max-width:1100px; margin:0 auto 16px; display:none;
+    background:#fff; border:1px solid #e4e8f0; border-radius:12px; padding:14px 16px;
+    box-shadow:0 2px 10px rgba(0,0,0,0.05);
+  }
+  .settings.open { display:grid; grid-template-columns:repeat(auto-fit,minmax(460px,1fr)); gap:14px 24px; }
+  .set-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; }
+  .set-row .name { font-size:14px; font-weight:800; color:#444; width:96px; flex-shrink:0; }
+  .set-row input[type=range] { flex:1; min-width:120px; accent-color:#7c3aed; }
+  .set-row input[type=number] { width:72px; padding:5px 6px; border:1px solid #ddd; border-radius:6px; font-size:14px; }
+  .set-row button {
+    border:1px solid #ddd; background:#fff; border-radius:6px; width:32px; height:30px;
+    font-size:16px; font-weight:800; color:#555; cursor:pointer;
+  }
+  .set-row button.wide { width:auto; padding:0 10px; font-size:13px; }
+  .set-row button:hover { background:#f4f6fb; color:#4338ca; }
+  .set-row .unit { font-size:13px; color:#888; }
+
+  /* ===== 달력 박스 (기본 A4: 210 × 297mm) ===== */
+  .stage { display:flex; justify-content:center; }
+  .cal-box {
+    width:210mm; height:297mm;
+    position:relative; background:#fff;
+    border:1px solid #e4e8f0; border-radius:4px;
+    box-shadow:0 4px 18px rgba(0,0,0,0.08);
+    padding:12mm 10mm 10mm;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  .cal-month-hd {
+    flex:0 0 auto;
+    background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; text-align:center;
+    font-weight:900; font-size:var(--fs-hd); line-height:1.2;
+    padding:calc(var(--fs-hd) * 0.28) 0; border-radius:10px; margin-bottom:calc(var(--fs-hd) * 0.3);
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  .cal-dows { flex:0 0 auto; display:grid; grid-template-columns:repeat(7,1fr); text-align:center; border-bottom:2px solid #e4e8f0; }
+  .cal-dow { font-size:calc(var(--fs-day) * 0.7); font-weight:800; color:#888; padding:4px 0 6px; }
+  .cal-dow.sun { color:#ef4444; }
+  .cal-dow.sat { color:#3b82f6; }
+
+  .cal-grid { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:repeat(7,1fr); }
+  .cal-day {
+    border-right:1px solid #eef0f5; border-bottom:1px solid #eef0f5;
+    padding:calc(var(--fs-day) * 0.18) calc(var(--fs-day) * 0.22);
+    overflow:hidden; min-width:0; min-height:0;
+  }
+  .cal-day:nth-child(7n) { border-right:none; }
+  .cal-day .num {
+    display:inline-block; font-size:var(--fs-day); line-height:1.05; font-weight:800; color:#222;
+    letter-spacing:-0.04em; transform:scaleX(var(--sx)); transform-origin:left center;
+  }
+  .cal-day .hname {
+    display:block; font-size:var(--fs-hn); font-weight:700; color:#ef4444;
+    margin-top:2px; line-height:1.2; white-space:normal; word-break:keep-all; overflow-wrap:anywhere;
+  }
+  /* 칸 높이가 부족하면 공휴일 이름을 날짜 옆으로 */
+  .hn-side .cal-day { display:flex; align-items:flex-start; gap:0.3em; }
+  .hn-side .cal-day .hname { margin-top:0.15em; flex:1 1 auto; min-width:0; }
+  .cal-day.sat .num { color:#3b82f6; }
+  .cal-day.sun .num, .cal-day.holiday .num { color:#ef4444; }
+  .cal-day.other .num { color:#dcdcdc; }
+  .cal-day.other .hname { display:none; }
+  .cal-day.today { background:#ede9fe; box-shadow:inset 0 0 0 2px #7c3aed; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .no-today .cal-day.today { background:none; box-shadow:none; }
+
+  .cal-resize-handle {
+    position:absolute; right:0; bottom:0; width:24px; height:24px;
+    cursor:nwse-resize; touch-action:none; z-index:5;
+    background:
+      linear-gradient(135deg, transparent 0 45%, #c7cede 45% 55%, transparent 55% 100%),
+      linear-gradient(135deg, transparent 0 65%, #c7cede 65% 75%, transparent 75% 100%);
+  }
+  .hint { text-align:center; font-size:12px; color:#999; margin-top:10px; }
+
+  /* ===== 인쇄 ===== */
+  @page { size:A4 portrait; margin:0; }
+  @media print {
+    body { background:#fff; padding:0; }
+    .toolbar, .settings, .hint, .cal-resize-handle { display:none !important; }
+    .stage { display:block; }
+    .cal-box { border:none; box-shadow:none; border-radius:0; margin:0; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button onclick="shift(-1)" title="이전 달">‹ 이전</button>
+  <span class="label" id="nav-label"></span>
+  <button onclick="shift(1)" title="다음 달">다음 ›</button>
+  <button onclick="goToday()">오늘</button>
+  <span class="spacer"></span>
+  <button onclick="toggleSettings()">⚙ 설정</button>
+  <button class="primary" onclick="window.print()">🖨 인쇄</button>
+</div>
+
+<div class="settings" id="settings">
+  <div class="set-row">
+    <span class="name">년월 글자</span>
+    <button onclick="stepFont('hd',-2)">−</button>
+    <input type="range" id="r-hd" min="8" max="200" step="1" oninput="setFont('hd',this.value)">
+    <button onclick="stepFont('hd',2)">+</button>
+    <input type="number" id="n-hd" min="1" step="1" onchange="setFont('hd',this.value)"><span class="unit">px</span>
+  </div>
+  <div class="set-row">
+    <span class="name">일반 글자</span>
+    <button onclick="stepFont('day',-2)">−</button>
+    <input type="range" id="r-day" min="6" max="160" step="1" oninput="setFont('day',this.value)">
+    <button onclick="stepFont('day',2)">+</button>
+    <input type="number" id="n-day" min="1" step="1" onchange="setFont('day',this.value)"><span class="unit">px</span>
+  </div>
+  <div class="set-row">
+    <span class="name">공휴일 글자</span>
+    <button onclick="stepFont('hn',-1)">−</button>
+    <input type="range" id="r-hn" min="4" max="80" step="1" oninput="setFont('hn',this.value)">
+    <button onclick="stepFont('hn',1)">+</button>
+    <input type="number" id="n-hn" min="1" step="1" onchange="setFont('hn',this.value)"><span class="unit">px</span>
+  </div>
+  <div class="set-row">
+    <span class="name">달력 크기</span>
+    가로 <input type="number" id="n-w" min="1" step="1" onchange="setSize(this.value,null)"><span class="unit">mm</span>
+    세로 <input type="number" id="n-h" min="1" step="1" onchange="setSize(null,this.value)"><span class="unit">mm</span>
+  </div>
+  <div class="set-row">
+    <span class="name">크기 빠른 선택</span>
+    <button class="wide" onclick="setSize(210,297)">A4 세로</button>
+    <button class="wide" onclick="setSize(297,210)">A4 가로</button>
+    <button class="wide" onclick="setSize(148,210)">A5 세로</button>
+    <button class="wide" onclick="resetAll()">전체 기본값</button>
+  </div>
+  <div class="set-row">
+    <span class="name">기타</span>
+    <label style="font-size:14px;"><input type="checkbox" id="c-hname" onchange="setOpt('hname',this.checked)"> 공휴일 이름 표시</label>
+    <label style="font-size:14px;">이름 위치
+      <select id="s-hnpos" onchange="setOpt('hnpos',this.value)" style="padding:3px 4px;border:1px solid #ddd;border-radius:6px;">
+        <option value="auto">자동</option><option value="below">날짜 아래</option><option value="side">날짜 옆</option>
+      </select></label>
+    <label style="font-size:14px;"><input type="checkbox" id="c-today" onchange="setOpt('today',this.checked)"> 오늘 강조</label>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="cal-box" id="cal-box">
+    <div class="cal-month-hd" id="cal-hd"></div>
+    <div class="cal-dows" id="cal-dows"></div>
+    <div class="cal-grid" id="cal-grid"></div>
+    <div class="cal-resize-handle" id="cal-resize-handle"></div>
+  </div>
+</div>
+<div class="hint">우측 하단 모서리를 드래그하면 가로·세로 크기를 제한 없이 조절할 수 있어요 · 인쇄 시 A4 용지 기준</div>
+
+<script>
+// 한국 공휴일 (mini-calendar와 동일: 2025~2027 실제 날짜, 그 외 연도는 고정 국경일만)
+var KR_HOLIDAYS = {
+  '2025-01-01':'신정', '2025-01-27':'임시공휴일', '2025-01-28':'설날 연휴', '2025-01-29':'설날', '2025-01-30':'설날 연휴',
+  '2025-03-01':'삼일절', '2025-03-03':'대체공휴일',
+  '2025-05-05':'어린이날·부처님오신날', '2025-05-06':'대체공휴일',
+  '2025-06-03':'대통령선거일', '2025-06-06':'현충일', '2025-08-15':'광복절',
+  '2025-10-03':'개천절', '2025-10-05':'추석 연휴', '2025-10-06':'추석', '2025-10-07':'추석 연휴',
+  '2025-10-08':'대체공휴일', '2025-10-09':'한글날', '2025-12-25':'성탄절',
+  '2026-01-01':'신정', '2026-02-16':'설날 연휴', '2026-02-17':'설날', '2026-02-18':'설날 연휴',
+  '2026-03-01':'삼일절', '2026-03-02':'대체공휴일',
+  '2026-05-01':'노동절', '2026-05-05':'어린이날', '2026-05-24':'부처님오신날', '2026-05-25':'대체공휴일',
+  '2026-06-03':'지방선거일', '2026-06-06':'현충일', '2026-07-17':'제헌절', '2026-08-15':'광복절', '2026-08-17':'대체공휴일',
+  '2026-09-24':'추석 연휴', '2026-09-25':'추석', '2026-09-26':'추석 연휴',
+  '2026-10-03':'개천절', '2026-10-05':'대체공휴일', '2026-10-09':'한글날', '2026-12-25':'성탄절',
+  '2027-01-01':'신정', '2027-02-06':'설날 연휴', '2027-02-07':'설날', '2027-02-08':'설날 연휴',
+  '2027-02-09':'대체공휴일',
+  '2027-03-01':'삼일절', '2027-05-01':'노동절', '2027-05-03':'대체공휴일',
+  '2027-05-05':'어린이날', '2027-05-13':'부처님오신날',
+  '2027-06-06':'현충일',
+  '2027-07-17':'제헌절', '2027-07-19':'대체공휴일',
+  '2027-08-15':'광복절', '2027-08-16':'대체공휴일',
+  '2027-09-14':'추석 연휴', '2027-09-15':'추석', '2027-09-16':'추석 연휴',
+  '2027-10-03':'개천절', '2027-10-04':'대체공휴일', '2027-10-09':'한글날', '2027-10-11':'대체공휴일',
+  '2027-12-25':'성탄절', '2027-12-27':'대체공휴일'
+};
+var KR_FIXED_HOLIDAY_NAMES = {
+  '1-1':'신정', '3-1':'삼일절', '5-1':'노동절', '5-5':'어린이날', '6-6':'현충일',
+  '7-17':'제헌절', '8-15':'광복절', '10-3':'개천절', '10-9':'한글날', '12-25':'성탄절'
+};
+function holidayName(y, mZero, d) {
+  var key = y + '-' + String(mZero+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+  if (KR_HOLIDAYS[key]) return KR_HOLIDAYS[key];
+  if (y < 2025 || y > 2027) {
+    var mmdd = (mZero+1) + '-' + d;
+    if (KR_FIXED_HOLIDAY_NAMES[mmdd]) return KR_FIXED_HOLIDAY_NAMES[mmdd];
+  }
+  return null;
+}
+
+// ===== 설정 (브라우저에 저장) =====
+var DEFAULTS = { hd:44, day:30, hn:12, w:210, h:297, hname:true, hnpos:'auto', today:true };
+var S = {};
+function loadSettings() {
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem('a4calendar-settings') || '{}') || {}; } catch (e) {}
+  for (var k in DEFAULTS) S[k] = (saved[k] !== undefined) ? saved[k] : DEFAULTS[k];
+}
+function saveSettings() {
+  try { localStorage.setItem('a4calendar-settings', JSON.stringify(S)); } catch (e) {}
+}
+
+var MM = 96 / 25.4; // 1mm = 약 3.78px
+function applySettings() {
+  var root = document.documentElement.style;
+  root.setProperty('--fs-hd', S.hd + 'px');
+  root.setProperty('--fs-day', S.day + 'px');
+  root.setProperty('--fs-hn', S.hn + 'px');
+  var box = document.getElementById('cal-box');
+  box.style.width = S.w + 'mm';
+  box.style.height = S.h + 'mm';
+  box.classList.toggle('no-today', !S.today);
+  document.getElementById('r-hd').value = S.hd;  document.getElementById('n-hd').value = S.hd;
+  document.getElementById('r-day').value = S.day; document.getElementById('n-day').value = S.day;
+  document.getElementById('r-hn').value = S.hn;  document.getElementById('n-hn').value = S.hn;
+  document.getElementById('n-w').value = Math.round(S.w); document.getElementById('n-h').value = Math.round(S.h);
+  document.getElementById('c-hname').checked = S.hname;
+  document.getElementById('c-today').checked = S.today;
+  document.getElementById('s-hnpos').value = S.hnpos;
+  updatePageSize();
+  fitStretch();
+}
+// 인쇄 용지 방향을 달력 비율에 맞춤
+function updatePageSize() {
+  var st = document.getElementById('page-style');
+  if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
+  st.textContent = '@page { size:A4 ' + (S.w > S.h ? 'landscape' : 'portrait') + '; margin:0; }';
+}
+function setFont(which, v) {
+  v = parseFloat(v); if (!(v > 0)) return;
+  S[which] = v; saveSettings(); applySettings();
+}
+function stepFont(which, d) { setFont(which, Math.max(1, S[which] + d)); }
+function setSize(w, h) {
+  if (w !== null && parseFloat(w) > 0) S.w = parseFloat(w);
+  if (h !== null && parseFloat(h) > 0) S.h = parseFloat(h);
+  saveSettings(); applySettings();
+}
+function setOpt(k, v) { S[k] = v; saveSettings(); render(); applySettings(); }
+function resetAll() { S = JSON.parse(JSON.stringify(DEFAULTS)); saveSettings(); render(); applySettings(); }
+function toggleSettings() { document.getElementById('settings').classList.toggle('open'); }
+
+// ===== 달력 그리기 (한 달 = 한 장) =====
+var offset = 0;
+function curYM() {
+  var t = new Date();
+  var idx = t.getFullYear()*12 + t.getMonth() + offset;
+  return { y: Math.floor(idx/12), m: ((idx%12)+12)%12 };
+}
+function render() {
+  var ym = curYM(), y = ym.y, mZero = ym.m;
+  var startDow = new Date(y, mZero, 1).getDay();
+  var daysInMonth = new Date(y, mZero+1, 0).getDate();
+  var daysInPrev = new Date(y, mZero, 0).getDate();
+  var t = new Date();
+  var isCur = (t.getFullYear()===y && t.getMonth()===mZero);
+
+  document.getElementById('cal-hd').textContent = y + '년 ' + (mZero+1) + '월';
+  document.getElementById('nav-label').textContent = y + '. ' + (mZero+1);
+
+  var labels = ['일','월','화','수','목','금','토'];
+  document.getElementById('cal-dows').innerHTML = labels.map(function(l,i){
+    return '<div class="cal-dow' + (i===0?' sun':(i===6?' sat':'')) + '">' + l + '</div>';
+  }).join('');
+
+  var cells = '';
+  for (var i=0; i<startDow; i++) {
+    cells += '<div class="cal-day other"><span class="num">' + (daysInPrev - startDow + 1 + i) + '</span></div>';
+  }
+  for (var d=1; d<=daysInMonth; d++) {
+    var dow = new Date(y, mZero, d).getDay();
+    var h = holidayName(y, mZero, d);
+    var cls = 'cal-day';
+    if (dow===0) cls += ' sun';
+    if (dow===6) cls += ' sat';
+    if (h) cls += ' holiday';
+    if (isCur && d===t.getDate()) cls += ' today';
+    cells += '<div class="' + cls + '"' + (h ? ' title="' + h + '"' : '') + '>' +
+             '<span class="num">' + d + '</span>' +
+             (h && S.hname ? '<span class="hname">' + h + '</span>' : '') + '</div>';
+  }
+  var total = startDow + daysInMonth;
+  var trailing = (7 - (total % 7)) % 7;
+  for (var j=1; j<=trailing; j++) cells += '<div class="cal-day other"><span class="num">' + j + '</span></div>';
+
+  var grid = document.getElementById('cal-grid');
+  grid.innerHTML = cells;
+  grid.style.gridTemplateRows = 'repeat(' + ((total + trailing) / 7) + ', 1fr)';
+  fitStretch();
+}
+// 칸이 넓으면 숫자를 가로로 살짝 늘림 (mini-calendar 방식, 최대 1.3배)
+function fitStretch() {
+  var grid = document.getElementById('cal-grid');
+  var cellW = grid.clientWidth / 7;
+  var sx = Math.max(1, Math.min(1.3, (cellW * 0.45) / (S.day * 1.15)));
+  document.documentElement.style.setProperty('--sx', sx);
+  fitHname();
+}
+// 공휴일 이름이 칸 밖으로 잘리면 날짜 옆으로 배치
+function fitHname() {
+  var box = document.getElementById('cal-box');
+  if (S.hnpos === 'side') { box.classList.add('hn-side'); return; }
+  box.classList.remove('hn-side');
+  if (S.hnpos === 'below') return;
+  var cells = box.querySelectorAll('.cal-day .hname');
+  for (var i = 0; i < cells.length; i++) {
+    var c = cells[i].parentNode;
+    if (c.scrollHeight > c.clientHeight + 1) { box.classList.add('hn-side'); return; }
+  }
+}
+function shift(n) { offset += n; render(); }
+function goToday() { offset = 0; render(); }
+
+// ===== 크기 조절 (최소/최대 제한 없음) =====
+(function () {
+  var box = document.getElementById('cal-box');
+  var handle = document.getElementById('cal-resize-handle');
+  var sx, sy, sw, sh, dragging = false;
+  function pt(e) { return e.touches ? e.touches[0] : e; }
+  function onMove(e) {
+    if (!dragging) return;
+    var p = pt(e);
+    var w = Math.max(1, sw + (p.clientX - sx));
+    var h = Math.max(1, sh + (p.clientY - sy));
+    S.w = w / MM; S.h = h / MM;
+    box.style.width = w + 'px'; box.style.height = h + 'px';
+    document.getElementById('n-w').value = Math.round(S.w);
+    document.getElementById('n-h').value = Math.round(S.h);
+    fitStretch();
+    e.preventDefault();
+  }
+  function onUp() {
+    if (!dragging) return;
+    dragging = false; document.body.style.userSelect = '';
+    saveSettings(); updatePageSize();
+    window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp);
+    window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onUp);
+  }
+  function onDown(e) {
+    dragging = true; var p = pt(e);
+    sx = p.clientX; sy = p.clientY; sw = box.offsetWidth; sh = box.offsetHeight;
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
+    window.addEventListener('touchmove', onMove, { passive:false }); window.addEventListener('touchend', onUp);
+    e.preventDefault();
+  }
+  handle.addEventListener('mousedown', onDown);
+  handle.addEventListener('touchstart', onDown, { passive:false });
+})();
+
+loadSettings();
+render();
+applySettings();
+window.addEventListener('resize', fitStretch);
+</script>
+</body>
+</html>
