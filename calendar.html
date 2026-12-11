@@ -10,7 +10,11 @@
     --fs-hd: 44px;     /* 년월 글자 크기 */
     --fs-day: 30px;    /* 일반 글자(날짜) 크기 */
     --fs-hn: 12px;     /* 공휴일 이름 글자 크기 */
+    --fs-lu: 12px;     /* 음력 글자 크기 */
     --sx: 1;
+    --hd-bg: #7c3aed;  /* 년월 바탕색 */
+    --hd-fg: #ffffff;  /* 년월 글자색 */
+    --ol-color: #7c3aed; --ol-w: 2px; --ol-m: 6mm;
   }
   body {
     font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;
@@ -59,12 +63,13 @@
     position:relative; background:#fff;
     border:1px solid #e4e8f0; border-radius:4px;
     box-shadow:0 4px 18px rgba(0,0,0,0.08);
-    padding:12mm 10mm 10mm;
+    padding:var(--ol-m);
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
     display:flex; flex-direction:column; overflow:hidden;
   }
   .cal-month-hd {
     flex:0 0 auto;
-    background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; text-align:center;
+    background:var(--hd-bg); color:var(--hd-fg); text-align:center;
     font-weight:900; font-size:var(--fs-hd); line-height:1.2;
     padding:calc(var(--fs-hd) * 0.28) 0; border-radius:10px; margin-bottom:calc(var(--fs-hd) * 0.3);
     -webkit-print-color-adjust:exact; print-color-adjust:exact;
@@ -78,8 +83,14 @@
   .cal-day {
     border-right:1px solid #eef0f5; border-bottom:1px solid #eef0f5;
     padding:calc(var(--fs-day) * 0.18) calc(var(--fs-day) * 0.22);
-    overflow:hidden; min-width:0; min-height:0;
+    overflow:hidden; min-width:0; min-height:0; position:relative;
   }
+  .cal-day .lunar {
+    position:absolute; right:calc(var(--fs-day) * 0.22); bottom:calc(var(--fs-day) * 0.15);
+    font-size:var(--fs-lu); font-weight:700; color:#8b93a5; line-height:1.1; white-space:nowrap;
+  }
+  .cal-day .lunar.big { color:#6d28d9; }
+  .cal-day.other .lunar { display:none; }
   .cal-day:nth-child(7n) { border-right:none; }
   .cal-day .num {
     display:inline-block; font-size:var(--fs-day); line-height:1.05; font-weight:800; color:#222;
@@ -99,6 +110,15 @@
   .cal-day.today { background:#ede9fe; box-shadow:inset 0 0 0 2px #7c3aed; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   .no-today .cal-day.today { background:none; box-shadow:none; }
 
+  /* 외곽선: 종이 끝이 아니라 안쪽(여백만큼 들어온 곳)에 그림 → 인쇄 시 잘리지 않음 */
+  .cal-inner { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; overflow:hidden;
+    border:var(--ol-w) solid transparent; border-radius:8px; padding:5mm 4mm 4mm; }
+  .cal-box.outlined .cal-inner { border-color:var(--ol-color); }
+  .set-row input[type=color] { width:42px; height:30px; padding:0 2px; border:1px solid #ddd; border-radius:6px; background:#fff; cursor:pointer; }
+  .set-row .hex { width:84px; padding:5px 6px; border:1px solid #ddd; border-radius:6px; font-size:13px; font-family:monospace; }
+  .swatches { display:flex; gap:4px; }
+  .swatches span { width:20px; height:20px; border-radius:50%; cursor:pointer; border:1px solid rgba(0,0,0,.15); }
+  .pick-msg { font-size:12px; color:#ef4444; }
   .cal-resize-handle {
     position:absolute; right:0; bottom:0; width:24px; height:24px;
     cursor:nwse-resize; touch-action:none; z-index:5;
@@ -114,7 +134,7 @@
     body { background:#fff; padding:0; }
     .toolbar, .settings, .hint, .cal-resize-handle { display:none !important; }
     .stage { display:block; }
-    .cal-box { border:none; box-shadow:none; border-radius:0; margin:0; }
+    .cal-box { box-shadow:none; border:none; border-radius:0; margin:0; }
   }
 </style>
 </head>
@@ -165,6 +185,56 @@
     <button class="wide" onclick="resetAll()">전체 기본값</button>
   </div>
   <div class="set-row">
+    <span class="name">년월 바탕색</span>
+    <input type="color" id="k-hdbg" oninput="setColor('hdbg',this.value)">
+    <input class="hex" id="x-hdbg" onchange="setColor('hdbg',this.value)">
+    <button class="wide" onclick="pickColor('hdbg')" title="화면에서 색 찍기">💧 스포이드</button>
+    <span class="swatches" data-k="hdbg"></span>
+  </div>
+  <div class="set-row">
+    <span class="name">년월 글자색</span>
+    <input type="color" id="k-hdfg" oninput="setColor('hdfg',this.value)">
+    <input class="hex" id="x-hdfg" onchange="setColor('hdfg',this.value)">
+    <button class="wide" onclick="pickColor('hdfg')" title="화면에서 색 찍기">💧 스포이드</button>
+    <button class="wide" onclick="setColor('hdfg','#ffffff')">흰색</button>
+    <button class="wide" onclick="setColor('hdfg','#222222')">검정</button>
+  </div>
+  <div class="set-row">
+    <span class="name">음력</span>
+    <select id="s-lunar" onchange="setOpt('lunar',this.value)" style="padding:4px 6px;border:1px solid #ddd;border-radius:6px;font-size:14px;">
+      <option value="off">표시 안 함</option>
+      <option value="1-15">음력 1일·15일만</option>
+      <option value="all">매일 표시</option>
+    </select>
+    <button onclick="stepFont('lu',-1)">−</button>
+    <input type="range" id="r-lu" min="4" max="60" step="1" oninput="setFont('lu',this.value)" style="min-width:80px;">
+    <button onclick="stepFont('lu',1)">+</button>
+    <input type="number" id="n-lu" min="1" step="1" onchange="setFont('lu',this.value)"><span class="unit">px</span>
+  </div>
+  <div class="set-row">
+    <span class="name">외곽선</span>
+    <label><input type="checkbox" id="c-ol" onchange="setOpt('ol',this.checked)"> 사용</label>
+    <input type="color" id="k-olc" oninput="setColor('olc',this.value)">
+    <input class="hex" id="x-olc" onchange="setColor('olc',this.value)">
+    <button class="wide" onclick="pickColor('olc')" title="화면에서 색 찍기">💧 스포이드</button>
+  </div>
+  <div class="set-row">
+    <span class="name">외곽선 굵기</span>
+    <button onclick="stepFont('olw',-1)">−</button>
+    <input type="range" id="r-olw" min="1" max="30" step="1" oninput="setFont('olw',this.value)">
+    <button onclick="stepFont('olw',1)">+</button>
+    <input type="number" id="n-olw" min="1" step="1" onchange="setFont('olw',this.value)"><span class="unit">px</span>
+    <span class="pick-msg" id="pick-msg"></span>
+  </div>
+  <div class="set-row">
+    <span class="name">외곽선 위치</span>
+    <span class="unit">종이 끝에서</span>
+    <button onclick="stepFont('olm',-1)">−</button>
+    <input type="range" id="r-olm" min="0" max="30" step="1" oninput="setMargin(this.value)">
+    <button onclick="stepFont('olm',1)">+</button>
+    <input type="number" id="n-olm" min="0" step="1" onchange="setMargin(this.value)"><span class="unit">mm 안쪽</span>
+  </div>
+  <div class="set-row">
     <span class="name">기타</span>
     <label style="font-size:14px;"><input type="checkbox" id="c-hname" onchange="setOpt('hname',this.checked)"> 공휴일 이름 표시</label>
     <label style="font-size:14px;">이름 위치
@@ -177,9 +247,11 @@
 
 <div class="stage">
   <div class="cal-box" id="cal-box">
+    <div class="cal-inner">
     <div class="cal-month-hd" id="cal-hd"></div>
     <div class="cal-dows" id="cal-dows"></div>
     <div class="cal-grid" id="cal-grid"></div>
+    </div>
     <div class="cal-resize-handle" id="cal-resize-handle"></div>
   </div>
 </div>
@@ -225,8 +297,29 @@ function holidayName(y, mZero, d) {
   return null;
 }
 
+// ===== 음력 (브라우저 내장 한국 음력 달력 사용, 인터넷 불필요) =====
+var LUNAR_FMT = null;
+try { LUNAR_FMT = new Intl.DateTimeFormat('ko-KR-u-ca-dangi', { month:'numeric', day:'numeric' }); } catch (e) {}
+function lunarOf(y, mZero, d) {
+  if (!LUNAR_FMT) return null;
+  try {
+    var parts = LUNAR_FMT.formatToParts(new Date(y, mZero, d)), r = {};
+    parts.forEach(function(p){ if (p.type === 'month') r.m = p.value; if (p.type === 'day') r.d = parseInt(p.value, 10); });
+    return (r.m && r.d) ? r : null;   // r.m 예: '1', '윤6'
+  } catch (e) { return null; }
+}
+function lunarHtml(y, mZero, d) {
+  if (S.lunar === 'off') return '';
+  var L = lunarOf(y, mZero, d); if (!L) return '';
+  var key = (L.d === 1 || L.d === 15);
+  if (S.lunar === '1-15' && !key) return '';
+  var txt = key ? ('음 ' + L.m + '.' + L.d) : String(L.d);
+  return '<span class="lunar' + (key ? ' big' : '') + '">' + txt + '</span>';
+}
+
 // ===== 설정 (브라우저에 저장) =====
-var DEFAULTS = { hd:44, day:30, hn:12, w:210, h:297, hname:true, hnpos:'auto', today:true };
+var DEFAULTS = { hd:44, day:30, hn:12, w:210, h:297, hname:true, hnpos:'auto', today:true, lunar:'1-15', lu:12,
+                 hdbg:'#7c3aed', hdfg:'#ffffff', ol:false, olc:'#7c3aed', olw:2, olm:6 };
 var S = {};
 function loadSettings() {
   var saved = {};
@@ -243,12 +336,28 @@ function applySettings() {
   root.setProperty('--fs-hd', S.hd + 'px');
   root.setProperty('--fs-day', S.day + 'px');
   root.setProperty('--fs-hn', S.hn + 'px');
+  root.setProperty('--fs-lu', S.lu + 'px');
   var box = document.getElementById('cal-box');
   box.style.width = S.w + 'mm';
   box.style.height = S.h + 'mm';
   box.classList.toggle('no-today', !S.today);
+  box.classList.toggle('outlined', !!S.ol);
+  root.setProperty('--hd-bg', S.hdbg);
+  root.setProperty('--hd-fg', S.hdfg);
+  root.setProperty('--ol-color', S.olc);
+  root.setProperty('--ol-w', S.olw + 'px');
+  root.setProperty('--ol-m', S.olm + 'mm');
+  ['hdbg','hdfg','olc'].forEach(function(k){
+    document.getElementById('k-'+k).value = S[k];
+    document.getElementById('x-'+k).value = S[k];
+  });
+  document.getElementById('c-ol').checked = !!S.ol;
+  document.getElementById('r-olw').value = S.olw; document.getElementById('n-olw').value = S.olw;
+  document.getElementById('r-olm').value = S.olm; document.getElementById('n-olm').value = S.olm;
   document.getElementById('r-hd').value = S.hd;  document.getElementById('n-hd').value = S.hd;
   document.getElementById('r-day').value = S.day; document.getElementById('n-day').value = S.day;
+  document.getElementById('r-lu').value = S.lu; document.getElementById('n-lu').value = S.lu;
+  document.getElementById('s-lunar').value = S.lunar;
   document.getElementById('r-hn').value = S.hn;  document.getElementById('n-hn').value = S.hn;
   document.getElementById('n-w').value = Math.round(S.w); document.getElementById('n-h').value = Math.round(S.h);
   document.getElementById('c-hname').checked = S.hname;
@@ -263,11 +372,12 @@ function updatePageSize() {
   if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
   st.textContent = '@page { size:A4 ' + (S.w > S.h ? 'landscape' : 'portrait') + '; margin:0; }';
 }
+function setMargin(v) { v = parseFloat(v); if (!(v >= 0)) return; S.olm = v; saveSettings(); applySettings(); }
 function setFont(which, v) {
   v = parseFloat(v); if (!(v > 0)) return;
   S[which] = v; saveSettings(); applySettings();
 }
-function stepFont(which, d) { setFont(which, Math.max(1, S[which] + d)); }
+function stepFont(which, d) { if (which==='olm') { setMargin(Math.max(0, S.olm + d)); return; } setFont(which, Math.max(1, S[which] + d)); }
 function setSize(w, h) {
   if (w !== null && parseFloat(w) > 0) S.w = parseFloat(w);
   if (h !== null && parseFloat(h) > 0) S.h = parseFloat(h);
@@ -275,6 +385,34 @@ function setSize(w, h) {
 }
 function setOpt(k, v) { S[k] = v; saveSettings(); render(); applySettings(); }
 function resetAll() { S = JSON.parse(JSON.stringify(DEFAULTS)); saveSettings(); render(); applySettings(); }
+// ===== 색 지정 =====
+function normHex(v) {
+  v = String(v || '').trim();
+  if (/^[0-9a-f]{3}$|^[0-9a-f]{6}$/i.test(v)) v = '#' + v;
+  if (/^#[0-9a-f]{3}$/i.test(v)) v = '#' + v[1]+v[1]+v[2]+v[2]+v[3]+v[3];
+  return /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null;
+}
+function setColor(k, v) {
+  var c = normHex(v); if (!c) { applySettings(); return; }
+  S[k] = c; saveSettings(); applySettings();
+}
+// 스포이드: 화면 어디서든(다른 창 포함) 색을 찍어옴 — 크롬/엣지 지원
+function pickColor(k) {
+  var msg = document.getElementById('pick-msg'); msg.textContent = '';
+  if (!window.EyeDropper) {
+    msg.textContent = '이 브라우저는 스포이드를 지원하지 않아요 (크롬·엣지에서 사용 가능). 색상 칸을 눌러 고르세요.';
+    return;
+  }
+  new EyeDropper().open().then(function(r){ setColor(k, r.sRGBHex); }).catch(function(){});
+}
+(function buildSwatches(){
+  var list = ['#7c3aed','#4f46e5','#2563eb','#0891b2','#059669','#65a30d','#ca8a04','#ea580c','#dc2626','#db2777','#475569','#111827'];
+  document.querySelectorAll('.swatches').forEach(function(el){
+    var k = el.getAttribute('data-k');
+    el.innerHTML = list.map(function(c){ return '<span style="background:'+c+'" title="'+c+'" data-c="'+c+'"></span>'; }).join('');
+    el.addEventListener('click', function(e){ var c = e.target.getAttribute('data-c'); if (c) setColor(k, c); });
+  });
+})();
 function toggleSettings() { document.getElementById('settings').classList.toggle('open'); }
 
 // ===== 달력 그리기 (한 달 = 한 장) =====
@@ -314,7 +452,7 @@ function render() {
     if (isCur && d===t.getDate()) cls += ' today';
     cells += '<div class="' + cls + '"' + (h ? ' title="' + h + '"' : '') + '>' +
              '<span class="num">' + d + '</span>' +
-             (h && S.hname ? '<span class="hname">' + h + '</span>' : '') + '</div>';
+             (h && S.hname ? '<span class="hname">' + h + '</span>' : '') + lunarHtml(y, mZero, d) + '</div>';
   }
   var total = startDow + daysInMonth;
   var trailing = (7 - (total % 7)) % 7;
@@ -322,7 +460,7 @@ function render() {
 
   var grid = document.getElementById('cal-grid');
   grid.innerHTML = cells;
-  grid.style.gridTemplateRows = 'repeat(' + ((total + trailing) / 7) + ', 1fr)';
+  grid.style.gridTemplateRows = 'repeat(' + ((total + trailing) / 7) + ', minmax(0, 1fr))';
   fitStretch();
 }
 // 칸이 넓으면 숫자를 가로로 살짝 늘림 (mini-calendar 방식, 최대 1.3배)
@@ -336,13 +474,34 @@ function fitStretch() {
 // 공휴일 이름이 칸 밖으로 잘리면 날짜 옆으로 배치
 function fitHname() {
   var box = document.getElementById('cal-box');
-  if (S.hnpos === 'side') { box.classList.add('hn-side'); return; }
+  var nums = box.querySelectorAll('.cal-day.holiday .num');
+  for (var i = 0; i < nums.length; i++) nums[i].style.fontSize = '';   // 공휴일 숫자 크기 초기화
   box.classList.remove('hn-side');
-  if (S.hnpos === 'below') return;
-  var cells = box.querySelectorAll('.cal-day .hname');
+  if (S.hnpos === 'side') box.classList.add('hn-side');
+  else if (S.hnpos === 'auto') {
+    var names = box.querySelectorAll('.cal-day .hname');
+    for (var j = 0; j < names.length; j++) {
+      var c = names[j].parentNode;
+      if (c.scrollHeight > c.clientHeight + 1) { box.classList.add('hn-side'); break; }
+    }
+  }
+  shrinkHolidayNums();
+}
+// 공휴일 이름이 잘리면, 그 공휴일 날짜 숫자만 줄여서 이름이 보이게 함 (공휴일 글자 크기 기준)
+function shrinkHolidayNums() {
+  var cells = document.querySelectorAll('#cal-box .cal-day.holiday');
   for (var i = 0; i < cells.length; i++) {
-    var c = cells[i].parentNode;
-    if (c.scrollHeight > c.clientHeight + 1) { box.classList.add('hn-side'); return; }
+    var cell = cells[i], num = cell.querySelector('.num'), hn = cell.querySelector('.hname');
+    if (!hn) continue;
+    function fits() { return cell.scrollHeight <= cell.clientHeight + 1; }
+    if (fits()) continue;
+    var hi = S.day, lo = 1;
+    for (var k = 0; k < 14 && hi - lo > 0.5; k++) {
+      var mid = (lo + hi) / 2;
+      num.style.fontSize = mid + 'px';
+      if (fits()) lo = mid; else hi = mid;
+    }
+    num.style.fontSize = lo + 'px';
   }
 }
 function shift(n) { offset += n; render(); }
