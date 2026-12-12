@@ -86,8 +86,9 @@
     overflow:hidden; min-width:0; min-height:0; position:relative;
   }
   .cal-day .lunar {
-    position:absolute; right:calc(var(--fs-day) * 0.22); bottom:calc(var(--fs-day) * 0.15);
+    position:absolute; right:3px; bottom:2px; z-index:2;
     font-size:var(--fs-lu); font-weight:700; color:#8b93a5; line-height:1.1; white-space:nowrap;
+    background:rgba(255,255,255,0.85); padding:0 2px; border-radius:3px;
   }
   .cal-day .lunar.big { color:#6d28d9; }
   .cal-day.other .lunar { display:none; }
@@ -98,11 +99,13 @@
   }
   .cal-day .hname {
     display:block; font-size:var(--fs-hn); font-weight:700; color:#ef4444;
-    margin-top:2px; line-height:1.2; white-space:normal; word-break:keep-all; overflow-wrap:anywhere;
+    line-height:1.2; white-space:normal; word-break:keep-all; overflow-wrap:anywhere;
+    /* 날짜 아래: 칸의 왼쪽 아래 끝에 붙임 */
+    position:absolute; left:calc(var(--fs-day) * 0.22); bottom:3px; right:3px; z-index:1;
   }
   /* 칸 높이가 부족하면 공휴일 이름을 날짜 옆으로 */
   .hn-side .cal-day { display:flex; align-items:flex-start; gap:0.3em; }
-  .hn-side .cal-day .hname { margin-top:0.15em; flex:1 1 auto; min-width:0; }
+  .hn-side .cal-day .hname { position:static; margin-top:0.15em; flex:1 1 auto; min-width:0; }
   .cal-day.sat .num { color:#3b82f6; }
   .cal-day.sun .num, .cal-day.holiday .num { color:#ef4444; }
   .cal-day.other .num { color:#dcdcdc; }
@@ -479,27 +482,45 @@ function fitHname() {
   box.classList.remove('hn-side');
   if (S.hnpos === 'side') box.classList.add('hn-side');
   else if (S.hnpos === 'auto') {
-    var names = box.querySelectorAll('.cal-day .hname');
-    for (var j = 0; j < names.length; j++) {
-      var c = names[j].parentNode;
-      if (c.scrollHeight > c.clientHeight + 1) { box.classList.add('hn-side'); break; }
+    var cells = box.querySelectorAll('.cal-day.holiday');
+    for (var j = 0; j < cells.length; j++) {
+      if (!holidayFits(cells[j])) { box.classList.add('hn-side'); break; }
     }
   }
+  fitHnameWidth();
   shrinkHolidayNums();
 }
-// 공휴일 이름이 잘리면, 그 공휴일 날짜 숫자만 줄여서 이름이 보이게 함 (공휴일 글자 크기 기준)
+// 공휴일 이름과 음력이 같은 칸에 있으면 이름이 음력 글자를 덮지 않게 폭을 줄임
+function fitHnameWidth() {
+  var cells = document.querySelectorAll('#cal-box .cal-day.holiday');
+  for (var i = 0; i < cells.length; i++) {
+    var hn = cells[i].querySelector('.hname'), lu = cells[i].querySelector('.lunar');
+    if (!hn) continue;
+    hn.style.right = '';
+    if (lu && !document.getElementById('cal-box').classList.contains('hn-side')) hn.style.right = (lu.offsetWidth + 6) + 'px';
+  }
+}
+// 이름이 칸 안에 다 들어가고, 날짜 숫자와 겹치지 않는지
+function holidayFits(cell) {
+  var hn = cell.querySelector('.hname'); if (!hn) return true;
+  if (cell.scrollHeight > cell.clientHeight + 1) return false;
+  if (getComputedStyle(hn).position !== 'absolute') return true;
+  var nb = cell.querySelector('.num').getBoundingClientRect();
+  var hb = hn.getBoundingClientRect();
+  var numBottom = nb.top + nb.height * 0.92;   // 숫자 글자 아래 여백 약간 허용
+  return numBottom <= hb.top + 0.5;
+}
+// 이름과 날짜 숫자가 겹칠 때만, 그 공휴일 날짜 숫자를 겹치지 않을 만큼만 줄임
 function shrinkHolidayNums() {
   var cells = document.querySelectorAll('#cal-box .cal-day.holiday');
   for (var i = 0; i < cells.length; i++) {
-    var cell = cells[i], num = cell.querySelector('.num'), hn = cell.querySelector('.hname');
-    if (!hn) continue;
-    function fits() { return cell.scrollHeight <= cell.clientHeight + 1; }
-    if (fits()) continue;
+    var cell = cells[i], num = cell.querySelector('.num');
+    if (!cell.querySelector('.hname') || holidayFits(cell)) continue;
     var hi = S.day, lo = 1;
     for (var k = 0; k < 14 && hi - lo > 0.5; k++) {
       var mid = (lo + hi) / 2;
       num.style.fontSize = mid + 'px';
-      if (fits()) lo = mid; else hi = mid;
+      if (holidayFits(cell)) lo = mid; else hi = mid;
     }
     num.style.fontSize = lo + 'px';
   }
