@@ -13,6 +13,7 @@
 
   /* ===== 상단 도구 막대 ===== */
   .toolbar {
+    position:sticky; top:8px; z-index:20;
     max-width:1100px; margin:0 auto 16px; display:flex; flex-wrap:wrap; align-items:center; gap:8px;
     background:#fff; border:1px solid #e4e8f0; border-radius:12px; padding:10px 12px;
     box-shadow:0 2px 10px rgba(0,0,0,0.05);
@@ -132,20 +133,56 @@
       linear-gradient(135deg, transparent 0 45%, #c7cede 45% 55%, transparent 55% 100%),
       linear-gradient(135deg, transparent 0 65%, #c7cede 65% 75%, transparent 75% 100%);
   }
+  /* ===== 연속 보기 (스크롤하면 달이 계속 이어짐) ===== */
+  .cont { display:none; flex-direction:column; align-items:center; gap:24px; padding-bottom:40px; }
+  .cont-mode .cont { display:flex; }
+  .cont-mode .stage, .cont-mode .multi-only { display:none !important; }
+  .cont-mode .settings.open { position:sticky; top:72px; z-index:19; max-height:55vh; overflow:auto; }
+  .single-only { display:none; }
+  .cont-mode .single-only { display:inline; }
+  .cont .cal-box {
+    background:#fff; border:1px solid #e4e8f0; border-radius:4px; box-shadow:0 4px 18px rgba(0,0,0,0.08);
+    cursor:default; flex:0 0 auto; scroll-margin-top:90px;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+  }
+  /* 도구 막대 숨기기 */
+  .toolbar.hidden { display:none; }
+  .show-bar {
+    display:none; position:fixed; top:8px; right:12px; z-index:30;
+    border:1px solid #c4b5fd; background:#fff; color:#6d28d9; border-radius:20px;
+    padding:6px 12px; font-size:13px; font-weight:800; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,0.12);
+  }
+  .bar-hidden .show-bar { display:block; }
+  .bar-hidden .settings { display:none !important; }
+  /* 좁은 화면에서는 도구 막대를 작게 */
+  @media (max-width: 760px) {
+    body { padding:10px; }
+    .toolbar { gap:4px; padding:6px 8px; }
+    .toolbar button { padding:4px 7px; font-size:12px; }
+    .toolbar .label { min-width:70px; font-size:13px; }
+    .toolbar .sep { display:none; }
+  }
+  .cont .cal-box { width:var(--cw); height:var(--ch); }
+  .cont .cal-resize-handle { width:28px; height:28px; }
   .hint { text-align:center; font-size:12px; color:#999; margin-top:10px; }
 
   /* ===== 인쇄 ===== */
   @media print {
     body { background:#fff; padding:0; }
-    .toolbar, .settings, .hint, .cal-resize-handle { display:none !important; }
+    .toolbar, .settings, .hint, .cal-resize-handle, .show-bar { display:none !important; }
     .stage { display:block; }
     .page { box-shadow:none; border:none; border-radius:0; margin:0; zoom:1 !important; }
     .multi .cal-box, .multi .cal-box.sel { outline:none; }
+    .cont { gap:0; padding:0; zoom:1 !important; }
+    .cont .cal-box { box-shadow:none; border:none; border-radius:0; break-after:page; page-break-after:always; }
+    .cont .cal-box:not(.print-me) { display:none !important; }
+    .cont .cal-box.print-me { break-after:auto; page-break-after:auto; }
   }
 </style>
 </head>
 <body>
 
+<button class="show-bar" onclick="toggleBar(true)" title="도구 막대 보이기">☰ 메뉴</button>
 <div class="toolbar">
   <button onclick="shift(-1)" title="선택한 칸: 이전 달">‹ 이전</button>
   <span class="label" id="nav-label"></span>
@@ -157,21 +194,23 @@
     <button data-p="A4P" onclick="setPaper('A4P')">A4 세로</button>
     <button data-p="A3" onclick="setPaper('A3')">A3 (2개월)</button>
     <button data-p="A2" onclick="setPaper('A2')">A2 (6개월)</button>
+    <button data-p="CONT" onclick="setPaper('CONT')">연속</button>
   </span>
   <span class="spacer"></span>
   <button onclick="toggleSettings()">⚙ 설정</button>
   <button class="primary" onclick="window.print()">🖨 인쇄</button>
+  <button onclick="toggleBar(false)" title="도구 막대 숨기기 (달력을 가리지 않게)">▲ 숨기기</button>
 </div>
 
 <div class="settings" id="settings">
-  <div class="set-sec">용지 (전체)</div>
+  <div class="set-sec">용지 (전체) <span class="single-only" style="color:#888;font-weight:700;">— 연속 보기: 한 달 크기</span></div>
   <div class="set-grid">
     <div class="set-row">
       <span class="name">용지 크기</span>
       가로 <input type="number" id="n-w" min="1" step="1" onchange="setPageSize(this.value,null)"><span class="unit">mm</span>
       세로 <input type="number" id="n-h" min="1" step="1" onchange="setPageSize(null,this.value)"><span class="unit">mm</span>
     </div>
-    <div class="set-row">
+    <div class="set-row multi-only">
       <span class="name">칸 나누기</span>
       가로 <input type="number" id="n-cols" min="1" max="12" step="1" onchange="setLayout(this.value,null)"><span class="unit">칸</span>
       세로 <input type="number" id="n-rows" min="1" max="12" step="1" onchange="setLayout(null,this.value)"><span class="unit">칸</span>
@@ -185,7 +224,7 @@
       </select>
       <span class="unit">(인쇄는 항상 실제 크기)</span>
     </div>
-    <div class="set-row">
+    <div class="set-row multi-only">
       <span class="name">여러 칸</span>
       <button class="wide" onclick="makeSequential()">달을 이어서 맞추기</button>
       <button class="wide" onclick="shiftAll(-1)">전체 ‹</button>
@@ -195,8 +234,8 @@
   </div>
 
   <div class="set-sec"><span id="sel-title">선택한 칸</span>
-    <button onclick="applyToAll()" title="글자·색·외곽선 등 모양 설정을 모든 칸에 복사 (달은 그대로)">이 칸 모양을 모든 칸에 적용</button>
-    <label style="font-size:13px;color:#555;font-weight:700;"><input type="checkbox" id="c-link" onchange="P.link=this.checked;saveAll();"> 모든 칸 함께 편집</label>
+    <button class="multi-only" onclick="applyToAll()" title="글자·색·외곽선 등 모양 설정을 모든 칸에 복사 (달은 그대로)">이 칸 모양을 모든 칸에 적용</button>
+    <label class="multi-only" style="font-size:13px;color:#555;font-weight:700;"><input type="checkbox" id="c-link" onchange="P.link=this.checked;saveAll();"> 모든 칸 함께 편집</label>
   </div>
   <div class="set-grid">
     <div class="set-row">
@@ -287,6 +326,7 @@
     <div class="cal-resize-handle" id="cal-resize-handle"></div>
   </div>
 </div>
+<div class="cont" id="cont"></div>
 <div class="hint" id="hint"></div>
 
 <script>
@@ -408,7 +448,13 @@ function syncSlotCount() {
 
 // ===== 용지 =====
 var MM = 96 / 25.4; // 1mm = 약 3.78px
+function isCont() { return P.paper === 'CONT'; }
 function setPaper(key) {
+  if (key === 'CONT') {
+    if (!P.cs) P.cs = newSlot(SLOTS[sel], 0);
+    if (!P.cw) { P.cw = 297; P.ch = 210; }
+    P.paper = 'CONT'; saveAll(); buildPage(); return;
+  }
   var p = PAPERS[key]; if (!p) return;
   var hadOne = SLOTS.length;
   P.paper = key; P.w = p.w; P.h = p.h; P.cols = p.cols; P.rows = p.rows;
@@ -417,6 +463,11 @@ function setPaper(key) {
   saveAll(); buildPage();
 }
 function setPageSize(w, h) {
+  if (isCont()) {
+    if (w !== null && parseFloat(w) > 0) P.cw = parseFloat(w);
+    if (h !== null && parseFloat(h) > 0) P.ch = parseFloat(h);
+    saveAll(); buildCont(topContOffset()); return;
+  }
   if (w !== null && parseFloat(w) > 0) P.w = parseFloat(w);
   if (h !== null && parseFloat(h) > 0) P.h = parseFloat(h);
   P.paper = 'custom'; saveAll(); applyPage();
@@ -429,12 +480,12 @@ function setLayout(c, r) {
 function setZoom(v) { P.zoom = v; saveAll(); applyZoom(); }
 function currentZoom() {
   if (P.zoom !== 'fit') return parseFloat(P.zoom) || 1;
-  var avail = Math.max(200, document.getElementById('stage').clientWidth - 4);
-  return Math.min(1, avail / (P.w * MM));
+  var avail = Math.max(200, (isCont() ? document.documentElement.clientWidth - 44 : document.getElementById('stage').clientWidth - 4));
+  return Math.min(1, avail / ((isCont() ? P.cw : P.w) * MM));
 }
 function applyZoom() {
   var z = currentZoom();
-  document.getElementById('page').style.zoom = z;
+  document.getElementById(isCont() ? 'cont' : 'page').style.zoom = z;
   fitAll();
 }
 function applyPage() {
@@ -465,6 +516,9 @@ function applyPage() {
 
 // ===== 칸 만들기 =====
 function buildPage() {
+  document.body.classList.toggle('cont-mode', isCont());
+  if (isCont()) { buildCont(); return; }
+  document.getElementById('cont').innerHTML = '';
   var page = document.getElementById('page');
   page.querySelectorAll('.cal-box').forEach(function(b){ b.remove(); });
   var handle = document.getElementById('cal-resize-handle');
@@ -480,7 +534,7 @@ function buildPage() {
   SLOTS.forEach(function(s, i){ renderSlot(i); });
   selectSlot(sel);
 }
-function boxOf(i) { return document.querySelector('.cal-box[data-i="' + i + '"]'); }
+function boxOf(i) { return document.querySelector('#page .cal-box[data-i="' + i + '"]'); }
 function selectSlot(i) {
   sel = i; saveAll();
   document.querySelectorAll('.cal-box').forEach(function(b){ b.classList.toggle('sel', +b.getAttribute('data-i') === i); });
@@ -493,6 +547,13 @@ function ymOf(s) {
   return { y: Math.floor(idx/12), m: ((idx%12)+12)%12 };
 }
 function updateNavLabel() {
+  if (isCont()) {
+    var c = ymOf({ offset: topContOffset() });
+    document.getElementById('nav-label').innerHTML = c.y + '. ' + (c.m+1) + '<small>연속 보기</small>';
+    placeContHandle(topContOffset());
+    document.getElementById('sel-title').textContent = '연속 달력 설정 (모든 달 공통)';
+    return;
+  }
   var ym = ymOf(SLOTS[sel]);
   document.getElementById('nav-label').innerHTML = ym.y + '. ' + (ym.m+1) +
     (SLOTS.length > 1 ? '<small>' + (sel+1) + '번 칸 선택됨</small>' : '');
@@ -500,8 +561,8 @@ function updateNavLabel() {
     SLOTS.length > 1 ? (sel+1) + '번 칸 설정 (' + ym.y + '년 ' + (ym.m+1) + '월)' : '달력 설정';
 }
 
-function applySlotStyle(i) {
-  var s = SLOTS[i], box = boxOf(i); if (!box) return;
+function applySlotStyle(i) { var b = boxOf(i); if (b) applyBoxStyle(b, SLOTS[i]); }
+function applyBoxStyle(box, s) {
   var st = box.style;
   st.setProperty('--fs-hd', s.hd + 'px');
   st.setProperty('--fs-day', s.day + 'px');
@@ -515,10 +576,10 @@ function applySlotStyle(i) {
   box.classList.toggle('no-today', !s.today);
   box.classList.toggle('outlined', !!s.ol);
 }
-function renderSlot(i) {
-  var s = SLOTS[i], box = boxOf(i); if (!box) return;
-  applySlotStyle(i);
-  var ym = ymOf(s), y = ym.y, mZero = ym.m;
+function renderSlot(i) { var b = boxOf(i); if (b) renderBox(b, SLOTS[i], SLOTS[i].offset); }
+function renderBox(box, s, offset) {
+  applyBoxStyle(box, s);
+  var ym = ymOf({ offset: offset }), y = ym.y, mZero = ym.m;
   var startDow = new Date(y, mZero, 1).getDay();
   var daysInMonth = new Date(y, mZero+1, 0).getDate();
   var daysInPrev = new Date(y, mZero, 0).getDate();
@@ -554,13 +615,16 @@ function renderSlot(i) {
   var grid = box.querySelector('.cal-grid');
   grid.innerHTML = cells;
   grid.style.gridTemplateRows = 'repeat(' + ((total + trailing) / 7) + ', minmax(0, 1fr))';
-  fitSlot(i);
+  fitBox(box, s);
 }
 
 // ===== 칸 안 글자 맞추기 =====
-function fitAll() { for (var i = 0; i < SLOTS.length; i++) fitSlot(i); }
-function fitSlot(i) {
-  var s = SLOTS[i], box = boxOf(i); if (!box) return;
+function fitAll() {
+  if (isCont()) { contBoxes().forEach(function(b){ fitBox(b, P.cs); }); return; }
+  for (var i = 0; i < SLOTS.length; i++) fitSlot(i);
+}
+function fitSlot(i) { var b = boxOf(i); if (b) fitBox(b, SLOTS[i]); }
+function fitBox(box, s) {
   // 칸이 넓으면 숫자를 가로로 살짝 늘림 (최대 1.3배)
   var grid = box.querySelector('.cal-grid');
   var cellW = grid.clientWidth / 7;
@@ -607,7 +671,15 @@ function holidayFits(cell) {
 
 // ===== 선택한 칸 설정 바꾸기 =====
 function targets() { return P.link ? SLOTS.map(function(_, i){ return i; }) : [sel]; }
+function cur() { return isCont() ? P.cs : SLOTS[sel]; }
 function update(k, v, rerender) {
+  if (isCont()) {
+    P.cs[k] = v;
+    contBoxes().forEach(function(b){
+      if (rerender) renderBox(b, P.cs, +b.getAttribute('data-o')); else { applyBoxStyle(b, P.cs); fitBox(b, P.cs); }
+    });
+    saveAll(); fillControls(); return;
+  }
   targets().forEach(function(i){
     SLOTS[i][k] = v;
     if (rerender) renderSlot(i); else { applySlotStyle(i); fitSlot(i); }
@@ -619,7 +691,7 @@ function setVal(k, v) {
   if (k === 'olm' ? !(v >= 0) : !(v > 0)) return;
   update(k, v, false);
 }
-function stepVal(k, d) { setVal(k, Math.max(k === 'olm' ? 0 : 1, SLOTS[sel][k] + d)); }
+function stepVal(k, d) { setVal(k, Math.max(k === 'olm' ? 0 : 1, cur()[k] + d)); }
 function setOpt(k, v) { update(k, v, true); }
 function normHex(v) {
   v = String(v || '').trim();
@@ -649,7 +721,7 @@ function pickColor(k) {
   });
 })();
 function fillControls() {
-  var s = SLOTS[sel];
+  var s = cur();
   ['hd','day','hn','lu','olw','olm'].forEach(function(k){
     document.getElementById('r-'+k).value = s[k]; document.getElementById('n-'+k).value = s[k];
   });
@@ -680,8 +752,152 @@ function resetAll() {
   SLOTS = [newSlot(null, 0)]; sel = 0; saveAll(); buildPage();
 }
 function toggleSettings() { document.getElementById('settings').classList.toggle('open'); }
-function shift(n) { SLOTS[sel].offset += n; renderSlot(sel); saveAll(); updateNavLabel(); }
-function goToday() { SLOTS[sel].offset = 0; renderSlot(sel); saveAll(); updateNavLabel(); }
+function shift(n) { if (isCont()) { scrollToMonth(topContOffset() + n); return; } SLOTS[sel].offset += n; renderSlot(sel); saveAll(); updateNavLabel(); }
+function goToday() { if (isCont()) { scrollToMonth(0); return; } SLOTS[sel].offset = 0; renderSlot(sel); saveAll(); updateNavLabel(); }
+
+// ===== 연속 보기: 위아래로 스크롤하면 달이 끝없이 이어짐 =====
+var contRange = { from:0, to:-1 };
+function contBoxes() { return Array.prototype.slice.call(document.querySelectorAll('#cont .cal-box')); }
+function makeContBox(o) {
+  var box = document.createElement('div');
+  box.className = 'cal-box';
+  box.setAttribute('data-o', o);
+  box.innerHTML = '<div class="cal-inner"><div class="cal-month-hd"></div><div class="cal-dows"></div><div class="cal-grid"></div></div>';
+  return box;
+}
+function addContMonths(from, to, atTop) {
+  var cont = document.getElementById('cont');
+  var made = [];
+  for (var o = from; o <= to; o++) made.push(makeContBox(o));
+  if (atTop) made.slice().reverse().forEach(function(b){ cont.insertBefore(b, cont.firstChild); });
+  else made.forEach(function(b){ cont.appendChild(b); });
+  made.forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
+}
+function buildCont(keepOffset) {
+  var target = (keepOffset !== undefined) ? keepOffset : 0;
+  var cont = document.getElementById('cont');
+  cont.innerHTML = '';
+  setContSize();
+  contRange = { from: target - 3, to: target + 8 };
+  var st = document.getElementById('page-style');
+  if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
+  st.textContent = '@page { size:' + P.cw + 'mm ' + P.ch + 'mm; margin:0; }';
+  document.getElementById('n-w').value = Math.round(P.cw);
+  document.getElementById('n-h').value = Math.round(P.ch);
+  document.getElementById('s-zoom').value = P.zoom;
+  document.querySelectorAll('#paper-btns button').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('data-p') === 'CONT');
+  });
+  document.getElementById('hint').textContent = '';
+  cont.style.zoom = currentZoom();
+  addContMonths(contRange.from, contRange.to, false);
+  fillControls();
+  scrollToMonth(target);
+}
+function setContSize() {
+  var cont = document.getElementById('cont');
+  cont.style.setProperty('--cw', P.cw + 'mm');
+  cont.style.setProperty('--ch', P.ch + 'mm');
+}
+// 지금 보고 있는 달에만 크기 조절 손잡이를 붙임 (모든 달 크기가 같이 바뀜)
+var contDrag = null;
+function placeContHandle(o) {
+  if (contDrag) return;
+  var h = document.getElementById('cont-handle');
+  if (!h) {
+    h = document.createElement('div'); h.id = 'cont-handle'; h.className = 'cal-resize-handle';
+    h.title = '드래그해서 달력 크기 조절 (모든 달에 적용)';
+    h.addEventListener('mousedown', contDown); h.addEventListener('touchstart', contDown, { passive:false });
+  }
+  var b = document.querySelector('#cont .cal-box[data-o="' + o + '"]');
+  if (b && h.parentNode !== b) b.appendChild(h);
+}
+function contDown(e) {
+  var p = e.touches ? e.touches[0] : e, box = e.currentTarget.parentNode;
+  contDrag = { x:p.clientX, y:p.clientY, w:box.offsetWidth, h:box.offsetHeight, z:currentZoom(), box:box,
+               top:box.getBoundingClientRect().top };
+  contLock = true; document.body.style.userSelect = 'none';
+  window.addEventListener('mousemove', contMove); window.addEventListener('mouseup', contUp);
+  window.addEventListener('touchmove', contMove, { passive:false }); window.addEventListener('touchend', contUp);
+  e.preventDefault(); e.stopPropagation();
+}
+function contMove(e) {
+  if (!contDrag) return;
+  var p = e.touches ? e.touches[0] : e, d = contDrag;
+  var w = Math.max(1, d.w + (p.clientX - d.x) / d.z), h = Math.max(1, d.h + (p.clientY - d.y) / d.z);
+  P.cw = w / MM; P.ch = h / MM; setContSize();
+  // 위쪽 달들 크기가 바뀌어도 잡고 있는 달은 제자리에
+  window.scrollBy(0, d.box.getBoundingClientRect().top - d.top);
+  fitBox(d.box, P.cs);
+  document.getElementById('n-w').value = Math.round(P.cw);
+  document.getElementById('n-h').value = Math.round(P.ch);
+  e.preventDefault();
+}
+function contUp() {
+  if (!contDrag) return;
+  var box = contDrag.box; contDrag = null;
+  document.body.style.userSelect = '';
+  window.removeEventListener('mousemove', contMove); window.removeEventListener('mouseup', contUp);
+  window.removeEventListener('touchmove', contMove); window.removeEventListener('touchend', contUp);
+  var top = box.getBoundingClientRect().top;
+  document.getElementById('cont').style.zoom = currentZoom();   // 화면 폭 맞춤 배율 다시 계산
+  fitAll();
+  window.scrollBy(0, box.getBoundingClientRect().top - top);
+  saveAll();
+  setTimeout(function(){ contLock = false; }, 50);
+}
+function toggleBar(show) {
+  document.querySelector('.toolbar').classList.toggle('hidden', !show);
+  document.body.classList.toggle('bar-hidden', !show);
+  P.barHidden = !show; saveAll();
+}
+var contLock = false;   // 프로그램이 스크롤하는 동안 자동 추가 멈춤
+function scrollToMonth(o) {
+  contLock = true;
+  if (o - 2 < contRange.from) { prependMonths(contRange.from - (o - 4)); }
+  if (o + 2 > contRange.to) { addContMonths(contRange.to + 1, o + 4, false); contRange.to = o + 4; }
+  var b = document.querySelector('#cont .cal-box[data-o="' + o + '"]');
+  if (b) window.scrollTo(0, window.scrollY + b.getBoundingClientRect().top - contTopLine() + 8);
+  updateNavLabel();
+  setTimeout(function(){ contLock = false; }, 50);
+}
+// 위쪽에 달을 추가해도 지금 보고 있는 달이 제자리에 있도록 스크롤 보정
+function prependMonths(n) {
+  var anchor = null, boxes = contBoxes();
+  for (var i = 0; i < boxes.length; i++) { if (boxes[i].getBoundingClientRect().bottom > 0) { anchor = boxes[i]; break; } }
+  var before = anchor ? anchor.getBoundingClientRect().top : 0;
+  addContMonths(contRange.from - n, contRange.from - 1, true); contRange.from -= n;
+  if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+}
+// 도구 막대(와 열린 설정 창) 바로 아래 선
+function contTopLine() {
+  var line = document.querySelector('.toolbar').getBoundingClientRect().bottom;
+  var st = document.getElementById('settings');
+  if (st.classList.contains('open')) line = Math.max(line, st.getBoundingClientRect().bottom);
+  return line + 12;
+}
+function topContOffset() {
+  var boxes = contBoxes(), best = 0, line = contTopLine() + 40;
+  for (var i = 0; i < boxes.length; i++) {
+    var r = boxes[i].getBoundingClientRect();
+    if (r.bottom > line) { best = +boxes[i].getAttribute('data-o'); break; }
+  }
+  return best;
+}
+var contBusy = false;
+window.addEventListener('scroll', function(){
+  if (!isCont() || contBusy || contLock) return;
+  contBusy = true;
+  requestAnimationFrame(function(){
+    var docH = document.documentElement.scrollHeight;
+    if (window.scrollY + window.innerHeight > docH - 2500) {
+      addContMonths(contRange.to + 1, contRange.to + 6, false); contRange.to += 6;
+    }
+    if (window.scrollY < 2500) prependMonths(6);
+    updateNavLabel();
+    contBusy = false;
+  });
+}, { passive:true });
 
 // ===== 용지 크기 조절 (최소/최대 제한 없음) =====
 (function () {
@@ -722,12 +938,18 @@ function goToday() { SLOTS[sel].offset = 0; renderSlot(sel); saveAll(); updateNa
 })();
 
 // 인쇄할 때는 실제 크기(배율 1)로
-window.addEventListener('beforeprint', function(){ document.getElementById('page').style.zoom = 1; fitAll(); });
+window.addEventListener('beforeprint', function(){
+  // 연속 보기에서는 지금 보고 있는 달 한 장만 인쇄
+  if (isCont()) {
+    var o = topContOffset();
+    contBoxes().forEach(function(b){ b.classList.toggle('print-me', +b.getAttribute('data-o') === o); });
+  } document.getElementById(isCont() ? 'cont' : 'page').style.zoom = 1; fitAll(); });
 window.addEventListener('afterprint', applyZoom);
 window.addEventListener('resize', function(){ if (P.zoom === 'fit') applyZoom(); else fitAll(); });
 
 loadAll();
 buildPage();
+if (P.barHidden) toggleBar(false);
 </script>
 </body>
 </html>
