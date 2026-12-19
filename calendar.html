@@ -164,6 +164,26 @@
   }
   .cont .cal-box { width:var(--cw); height:var(--ch); }
   .cont .cal-resize-handle { width:28px; height:28px; }
+  /* ===== 글자 편집 모드 ===== */
+  .edit-mode .cal-day:not(.other) .num, .edit-mode .cal-day .hname, .edit-mode .cal-day .lunar {
+    cursor:move; outline:1px dashed rgba(124,58,237,0.45); outline-offset:1px; touch-action:none;
+  }
+  .edit-mode .cal-day .ed-sel { outline:2px solid #f97316 !important; outline-offset:1px; }
+  .edit-mode .cal-box { cursor:default; }
+  .cal-day.ov-free { overflow:visible; z-index:3; }
+  .edit-panel {
+    display:none; position:fixed; z-index:40; left:50%; bottom:16px; transform:translateX(-50%);
+    background:#fff; border:2px solid #f97316; border-radius:12px; padding:10px 12px;
+    box-shadow:0 6px 24px rgba(0,0,0,0.18); font-size:13px; align-items:center; gap:6px; flex-wrap:wrap; max-width:96vw;
+  }
+  .edit-mode .edit-panel { display:flex; }
+  .edit-panel b { color:#c2410c; margin-right:4px; }
+  .edit-panel button { border:1px solid #ddd; background:#fff; border-radius:6px; padding:4px 9px; font-size:13px; font-weight:800; color:#555; cursor:pointer; }
+  .edit-panel button:hover { background:#fff7ed; color:#c2410c; }
+  .edit-panel input[type=text] { width:120px; padding:4px 6px; border:1px solid #ddd; border-radius:6px; font-size:13px; }
+  .edit-panel .muted { color:#888; }
+  .toolbar button.editing { background:#f97316; border-color:#f97316; color:#fff; }
+  @media print { .edit-panel { display:none !important; } .cal-day .num, .cal-day .hname, .cal-day .lunar { outline:none !important; } }
   .hint { text-align:center; font-size:12px; color:#999; margin-top:10px; }
 
   /* ===== 인쇄 ===== */
@@ -197,6 +217,7 @@
     <button data-p="CONT" onclick="setPaper('CONT')">연속</button>
   </span>
   <span class="spacer"></span>
+  <button id="btn-edit" onclick="toggleEdit()" title="공휴일·음력·날짜 글자를 하나씩 끌어서 옮기거나 크기를 바꿈">✏ 글자 편집</button>
   <button onclick="toggleSettings()">⚙ 설정</button>
   <button class="primary" onclick="window.print()">🖨 인쇄</button>
   <button onclick="toggleBar(false)" title="도구 막대 숨기기 (달력을 가리지 않게)">▲ 숨기기</button>
@@ -327,6 +348,18 @@
   </div>
 </div>
 <div class="cont" id="cont"></div>
+<div class="edit-panel" id="edit-panel">
+  <span id="ed-info" class="muted">편집할 글자(날짜·공휴일·음력)를 누르거나 끌어서 옮기세요 · 키보드 화살표로 1px씩 (Shift는 5px)</span>
+  <span id="ed-tools" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
+    <button onclick="edSize(-1)" title="글자 작게">가−</button>
+    <button onclick="edSize(1)" title="글자 크게">가+</button>
+    <span id="ed-text-wrap"><input type="text" id="ed-text" placeholder="글자 바꾸기" onchange="edText(this.value)"></span>
+    <button onclick="edHide()">숨기기</button>
+    <button onclick="edReset()">이 글자 원래대로</button>
+  </span>
+  <button onclick="edResetAll()" title="직접 옮기거나 바꾼 모든 글자를 원래대로">전체 원래대로</button>
+  <button onclick="toggleEdit()">편집 끝</button>
+</div>
 <div class="hint" id="hint"></div>
 
 <script>
@@ -604,7 +637,8 @@ function renderBox(box, s, offset) {
     if (dow===6) cls += ' sat';
     if (h) cls += ' holiday';
     if (isCur && d===t.getDate()) cls += ' today';
-    cells += '<div class="' + cls + '"' + (h ? ' title="' + h + '"' : '') + '>' +
+    var dkey = y + '-' + String(mZero+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+    cells += '<div class="' + cls + '" data-date="' + dkey + '"' + (h ? ' title="' + h + '"' : '') + '>' +
              '<span class="num">' + d + '</span>' +
              (h && s.hname ? '<span class="hname">' + h + '</span>' : '') + lunarHtml(s, y, mZero, d) + '</div>';
   }
@@ -633,17 +667,19 @@ function fitBox(box, s) {
 
   var nums = box.querySelectorAll('.cal-day.holiday .num');
   for (var k = 0; k < nums.length; k++) nums[k].style.fontSize = '';
+  applyOv(box);
   box.classList.remove('hn-side');
   var cells = box.querySelectorAll('.cal-day.holiday');
   if (s.hnpos === 'side') box.classList.add('hn-side');
   else if (s.hnpos === 'auto') {
-    for (var j = 0; j < cells.length; j++) if (!holidayFits(cells[j])) { box.classList.add('hn-side'); break; }
+    for (var j = 0; j < cells.length; j++) if (!holidayFits(cells[j], true)) { box.classList.add('hn-side'); break; }
   }
   var side = box.classList.contains('hn-side');
   // 공휴일 이름과 음력이 같은 칸이면 이름이 음력 글자를 덮지 않게
   for (var a = 0; a < cells.length; a++) {
     var hn = cells[a].querySelector('.hname'), lu = cells[a].querySelector('.lunar');
     if (!hn) continue;
+    if (lu && lu.style.display === 'none') lu = null;
     hn.style.right = ''; hn.style.bottom = '';
     if (!lu || side) continue;
     // 한 줄로 나란히 들어가면 옆에, 안 들어가면 공휴일 이름을 음력 위 줄로 올림 (이름이 세로로 쪼개지지 않게)
@@ -657,7 +693,7 @@ function fitBox(box, s) {
   // 이름과 숫자가 겹칠 때만 그 공휴일 숫자를 겹치지 않을 만큼 줄임
   for (var b = 0; b < cells.length; b++) {
     var cell = cells[b], num = cell.querySelector('.num');
-    if (!cell.querySelector('.hname') || holidayFits(cell)) continue;
+    if (!cell.querySelector('.hname') || num.hasAttribute('data-ovfs') || holidayFits(cell)) continue;
     // 숫자는 원래 크기의 절반 아래로는 줄이지 않음 (날짜가 사라지지 않게)
     var hi = s.day, lo = s.day * 0.5;
     num.style.fontSize = lo + 'px';
@@ -670,8 +706,9 @@ function fitBox(box, s) {
     num.style.fontSize = lo + 'px';
   }
 }
-function holidayFits(cell) {
+function holidayFits(cell, raw) {
   var hn = cell.querySelector('.hname'); if (!hn) return true;
+  if (!raw && (hn.hasAttribute('data-ovmv') || hn.style.display === 'none')) return true;   // 직접 옮긴/숨긴 이름은 자동 맞춤에서 제외
   if (cell.scrollHeight > cell.clientHeight + 1) return false;
   if (getComputedStyle(hn).position !== 'absolute') return true;
   var nb = cell.querySelector('.num').getBoundingClientRect();
@@ -856,6 +893,147 @@ function contUp() {
   saveAll();
   setTimeout(function(){ contLock = false; }, 50);
 }
+// ===== 글자 하나씩 편집 (옮기기 · 크기 · 글자 바꾸기 · 숨기기) =====
+// 날짜별로 저장: P.ov['2027-02-07|hname'] = { dx, dy, fs, t, hide }
+var ED_TYPES = ['num', 'hname', 'lunar'];
+function ovKey(el) {
+  var cell = el.closest('.cal-day'); if (!cell || !cell.getAttribute('data-date')) return null;
+  for (var i = 0; i < ED_TYPES.length; i++) if (el.classList.contains(ED_TYPES[i])) return cell.getAttribute('data-date') + '|' + ED_TYPES[i];
+  return null;
+}
+function applyOv(box) {
+  if (!P.ov) return;
+  box.querySelectorAll('.cal-day[data-date]').forEach(function(cell){
+    cell.classList.remove('ov-free');
+    ED_TYPES.forEach(function(t){
+      var el = cell.querySelector('.' + t); if (!el) return;
+      var o = P.ov[cell.getAttribute('data-date') + '|' + t];
+      el.style.translate = ''; el.removeAttribute('data-ovfs'); el.removeAttribute('data-ovmv');
+      if (t !== 'num') { el.style.fontSize = ''; el.style.display = ''; }
+      if (!o) return;
+      if (o.t !== undefined && t !== 'num') el.textContent = o.t;
+      if (o.fs) { el.style.fontSize = o.fs + 'px'; el.setAttribute('data-ovfs', '1'); }
+      if (o.hide) el.style.display = 'none';
+      if (o.dx || o.dy) {
+        el.style.translate = (o.dx || 0) + 'px ' + (o.dy || 0) + 'px';
+        el.setAttribute('data-ovmv', '1'); cell.classList.add('ov-free');   // 옮긴 글자는 칸 밖으로 나가도 보이게
+      }
+    });
+  });
+}
+var edSel = null;   // 선택한 글자의 key
+function toggleEdit() {
+  var on = !document.body.classList.contains('edit-mode');
+  document.body.classList.toggle('edit-mode', on);
+  document.getElementById('btn-edit').classList.toggle('editing', on);
+  if (!on) edSelect(null);
+}
+function edEl(key) {
+  if (!key) return null;
+  var parts = key.split('|');
+  return document.querySelector('.cal-day[data-date="' + parts[0] + '"] .' + parts[1]);
+}
+function edSelect(key) {
+  document.querySelectorAll('.ed-sel').forEach(function(e){ e.classList.remove('ed-sel'); });
+  edSel = key;
+  var el = edEl(key);
+  var tools = document.getElementById('ed-tools'), info = document.getElementById('ed-info');
+  if (!el) { tools.style.display = 'none'; info.textContent = '편집할 글자(날짜·공휴일·음력)를 누르거나 끌어서 옮기세요 · 키보드 화살표로 1px씩 (Shift는 5px)'; return; }
+  document.querySelectorAll('.cal-day[data-date="' + key.split('|')[0] + '"] .' + key.split('|')[1]).forEach(function(e){ e.classList.add('ed-sel'); });
+  var parts = key.split('|'), dt = parts[0].split('-');
+  var kind = { num:'날짜', hname:'공휴일', lunar:'음력' }[parts[1]];
+  info.innerHTML = '<b>' + (+dt[1]) + '/' + (+dt[2]) + ' ' + kind + '</b>';
+  tools.style.display = 'inline-flex';
+  document.getElementById('ed-text-wrap').style.display = parts[1] === 'num' ? 'none' : '';
+  document.getElementById('ed-text').value = el.textContent;
+}
+function edOv(key) { if (!P.ov) P.ov = {}; return P.ov[key] || (P.ov[key] = {}); }
+function edRefresh(key) {
+  // 그 날짜가 보이는 모든 달력 다시 그리기
+  var date = key.split('|')[0];
+  document.querySelectorAll('.cal-day[data-date="' + date + '"]').forEach(function(cell){
+    var box = cell.closest('.cal-box');
+    if (box.hasAttribute('data-o')) renderBox(box, P.cs, +box.getAttribute('data-o'));
+    else renderSlot(+box.getAttribute('data-i'));
+  });
+  saveAll(); edSelect(key);
+}
+// 다시 그린 뒤 다른 글자 배치가 바뀌어도, 놓은 자리에 그대로 있도록 보정
+function edStay(key, before, z) {
+  edCleanup(key); edRefresh(key);
+  var el = edEl(key), o = P.ov && P.ov[key]; if (!el || !o) return;
+  var after = el.getBoundingClientRect();
+  var ddx = Math.round((before.left - after.left) / z), ddy = Math.round((before.top - after.top) / z);
+  if (ddx || ddy) { o.dx = (o.dx || 0) + ddx; o.dy = (o.dy || 0) + ddy; edCleanup(key); edRefresh(key); }
+}
+function edCleanup(key) {
+  var o = P.ov && P.ov[key]; if (!o) return;
+  if (!o.dx && !o.dy && !o.fs && o.t === undefined && !o.hide) delete P.ov[key];
+}
+function edSize(d) {
+  var el = edEl(edSel); if (!el) return;
+  var o = edOv(edSel);
+  o.fs = Math.max(1, Math.round(parseFloat(getComputedStyle(el).fontSize)) + d);
+  edRefresh(edSel);
+}
+function edText(v) { if (!edSel) return; edOv(edSel).t = v; edRefresh(edSel); }
+function edHide() { if (!edSel) return; edOv(edSel).hide = true; var k = edSel; edRefresh(k); edSelect(null); }
+function edReset() { if (!edSel || !P.ov) return; delete P.ov[edSel]; edRefresh(edSel); }
+function edResetAll() {
+  if (!P.ov || !Object.keys(P.ov).length) return;
+  if (!confirm('직접 옮기거나 바꾼 글자를 모두 원래대로 되돌릴까요?')) return;
+  P.ov = {}; saveAll(); edSelect(null);
+  if (isCont()) contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
+  else SLOTS.forEach(function(_, i){ renderSlot(i); });
+}
+// 끌어서 옮기기
+var edDrag = null, edKeyT = null;
+document.addEventListener('pointerdown', function(e){
+  if (!document.body.classList.contains('edit-mode')) return;
+  var el = e.target.closest('.cal-day .num, .cal-day .hname, .cal-day .lunar');
+  if (!el) return;
+  var key = ovKey(el); if (!key) return;
+  e.preventDefault(); e.stopPropagation();
+  edSelect(key);
+  var o = edOv(key);
+  var z = currentZoom();
+  edDrag = { key:key, el:el, x:e.clientX, y:e.clientY, dx:o.dx || 0, dy:o.dy || 0, z:z, moved:false };
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+}, true);
+document.addEventListener('pointermove', function(e){
+  if (!edDrag) return;
+  var d = edDrag;
+  var nx = Math.round(d.dx + (e.clientX - d.x) / d.z), ny = Math.round(d.dy + (e.clientY - d.y) / d.z);
+  if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 2) d.moved = true;
+  document.querySelectorAll('.ed-sel').forEach(function(x){ x.style.translate = nx + 'px ' + ny + 'px'; x.closest('.cal-day').classList.add('ov-free'); });
+  d.nx = nx; d.ny = ny;
+});
+document.addEventListener('pointerup', function(){
+  if (!edDrag) return;
+  var d = edDrag; edDrag = null;
+  if (d.moved) {
+    var o = edOv(d.key); o.dx = d.nx; o.dy = d.ny;
+    edStay(d.key, d.el.getBoundingClientRect(), d.z);
+    return;
+  }
+  edCleanup(d.key); saveAll();
+});
+document.addEventListener('click', function(e){
+  if (document.body.classList.contains('edit-mode') && e.target.closest('.cal-day .num, .cal-day .hname, .cal-day .lunar')) e.stopPropagation();
+}, true);
+document.addEventListener('keydown', function(e){
+  if (!edSel || !document.body.classList.contains('edit-mode')) return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  var step = e.shiftKey ? 5 : 1, o = edOv(edSel);
+  var m = { ArrowLeft:[-step,0], ArrowRight:[step,0], ArrowUp:[0,-step], ArrowDown:[0,step] }[e.key];
+  if (!m) { if (e.key === 'Escape') edSelect(null); return; }
+  e.preventDefault();
+  o.dx = (o.dx || 0) + m[0]; o.dy = (o.dy || 0) + m[1];
+  document.querySelectorAll('.ed-sel').forEach(function(x){ x.style.translate = o.dx + 'px ' + o.dy + 'px'; x.closest('.cal-day').classList.add('ov-free'); });
+  edCleanup(edSel); saveAll();
+  clearTimeout(edKeyT); var k = edSel; edKeyT = setTimeout(function(){ var el = edEl(k); if (el) edStay(k, el.getBoundingClientRect(), currentZoom()); }, 400);
+});
+
 function toggleBar(show) {
   document.querySelector('.toolbar').classList.toggle('hidden', !show);
   document.body.classList.toggle('bar-hidden', !show);
