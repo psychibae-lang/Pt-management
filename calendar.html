@@ -168,7 +168,8 @@
   .edit-mode .cal-day:not(.other) .num, .edit-mode .cal-day .hname, .edit-mode .cal-day .lunar {
     cursor:move; outline:1px dashed rgba(124,58,237,0.45); outline-offset:1px; touch-action:none;
   }
-  .edit-mode .cal-day .ed-sel { outline:2px solid #f97316 !important; outline-offset:1px; }
+  .edit-mode .cal-day .ed-sel { outline:2px solid #f97316 !important; outline-offset:1px; z-index:10; }
+  .edit-mode .cal-day:has(.ed-sel) { z-index:6; overflow:visible; }
   .edit-mode .cal-box { cursor:default; }
   .cal-day.ov-free { overflow:visible; z-index:3; }
   .printing .page, .printing .cont .cal-box { border:none; }   /* 인쇄와 똑같은 상태에서 글자 맞춤 계산 */
@@ -1078,36 +1079,63 @@ function edResetAll() {
 }
 // 끌어서 옮기기
 var edDrag = null, edKeyT = null;
+var ED_SEL_CSS = '.cal-day .num, .cal-day .hname, .cal-day .lunar';
+// 누른 자리에 겹쳐 있는 편집 가능한 글자들 (공휴일·음력 글자를 날짜 숫자보다 먼저)
+function edCandidates(x, y) {
+  var list = document.elementsFromPoint(x, y).filter(function(el){
+    return el.matches && el.matches(ED_SEL_CSS) && ovKey(el) && el.style.display !== 'none';
+  });
+  var seen = {}, out = [];
+  list.forEach(function(el){ var k = ovKey(el); if (!seen[k]) { seen[k] = 1; out.push(el); } });
+  out.sort(function(a, b){ return (a.classList.contains('num') ? 1 : 0) - (b.classList.contains('num') ? 1 : 0); });
+  return out;
+}
 document.addEventListener('pointerdown', function(e){
   if (!document.body.classList.contains('edit-mode')) return;
-  var el = e.target.closest('.cal-day .num, .cal-day .hname, .cal-day .lunar');
-  if (!el) return;
-  var key = ovKey(el); if (!key) return;
+  if (e.target.closest('.edit-panel, .toolbar, .settings, .show-bar')) return;
+  var cands = edCandidates(e.clientX, e.clientY);
+  if (!cands.length) {
+    // 글자가 아닌 곳을 누르면 선택 해제
+    if (e.target.closest('.page, .cont')) edSelect(null);
+    return;
+  }
   e.preventDefault(); e.stopPropagation();
-  edSelect(key);
-  var o = edOv(key);
-  var z = currentZoom();
-  edDrag = { key:key, el:el, x:e.clientX, y:e.clientY, dx:o.dx || 0, dy:o.dy || 0, z:z, moved:false };
-  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+  // 이미 선택된 글자가 겹쳐 있으면 그것을 계속 끌 수 있게, 아니면 맨 앞 후보
+  var el = cands[0];
+  for (var i = 0; i < cands.length; i++) if (ovKey(cands[i]) === edSel) { el = cands[i]; break; }
+  var key = ovKey(el), wasSel = (key === edSel);
+  if (!wasSel) edSelect(key);
+  var o = (P.ov && P.ov[key]) || {};
+  edDrag = { key:key, x:e.clientX, y:e.clientY, dx:o.dx || 0, dy:o.dy || 0, z:currentZoom(), moved:false, cands:cands, wasSel:wasSel };
 }, true);
 document.addEventListener('pointermove', function(e){
   if (!edDrag) return;
   var d = edDrag;
   var nx = Math.round(d.dx + (e.clientX - d.x) / d.z), ny = Math.round(d.dy + (e.clientY - d.y) / d.z);
-  if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 2) d.moved = true;
+  if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
+  if (!d.moved) return;
+  e.preventDefault();
   document.querySelectorAll('.ed-sel').forEach(function(x){ x.style.translate = nx + 'px ' + ny + 'px'; x.closest('.cal-day').classList.add('ov-free'); });
   d.nx = nx; d.ny = ny;
 });
-document.addEventListener('pointerup', function(){
+function edEndDrag() {
   if (!edDrag) return;
   var d = edDrag; edDrag = null;
-  if (d.moved) {
-    var o = edOv(d.key); o.dx = d.nx; o.dy = d.ny;
-    edStay(d.key, d.el.getBoundingClientRect(), d.z);
-    return;
-  }
-  edCleanup(d.key); saveAll();
-});
+  try {
+    if (d.moved) {
+      var el = edEl(d.key); if (!el) return;
+      var o = edOv(d.key); o.dx = d.nx; o.dy = d.ny;
+      edStay(d.key, el.getBoundingClientRect(), d.z);
+    } else if (d.cands.length > 1) {
+      // 끌지 않고 누르기만 하면, 겹쳐 있는 다음 글자로 선택이 넘어감
+      var idx = -1;
+      for (var i = 0; i < d.cands.length; i++) if (ovKey(d.cands[i]) === d.key) idx = i;
+      if (d.wasSel) edSelect(ovKey(d.cands[(idx + 1) % d.cands.length]));
+    }
+  } catch (err) { console.warn(err); edSelect(edSel); }
+}
+document.addEventListener('pointerup', edEndDrag);
+document.addEventListener('pointercancel', edEndDrag);
 document.addEventListener('click', function(e){
   if (document.body.classList.contains('edit-mode') && e.target.closest('.cal-day .num, .cal-day .hname, .cal-day .lunar')) e.stopPropagation();
 }, true);
