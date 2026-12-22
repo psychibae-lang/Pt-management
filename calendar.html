@@ -354,6 +354,12 @@
     <button onclick="edSize(-1)" title="글자 작게">가−</button>
     <button onclick="edSize(1)" title="글자 크게">가+</button>
     <span id="ed-text-wrap"><input type="text" id="ed-text" placeholder="글자 바꾸기" onchange="edText(this.value)"></span>
+    <span id="ed-hol-wrap" style="display:none;align-items:center;gap:6px;">
+      <input type="text" id="ed-hol" placeholder="공휴일 이름" style="width:110px;padding:4px 6px;border:1px solid #ddd;border-radius:6px;font-size:13px;">
+      <button onclick="edHoliday(true)" title="이 날짜를 빨간 날(공휴일)로">🔴 빨간 날로</button>
+      <button onclick="edHoliday(false)" title="이 날짜를 평일로">평일로</button>
+      <button onclick="edHoliday(null)" title="직접 지정한 것을 지우고 자동 공휴일로">자동으로</button>
+    </span>
     <button onclick="edHide()">숨기기</button>
     <button onclick="edReset()">이 글자 원래대로</button>
   </span>
@@ -392,14 +398,70 @@ var KR_FIXED_HOLIDAY_NAMES = {
   '1-1':'신정', '3-1':'삼일절', '5-1':'노동절', '5-5':'어린이날', '6-6':'현충일',
   '7-17':'제헌절', '8-15':'광복절', '10-3':'개천절', '10-9':'한글날', '12-25':'성탄절'
 };
+function ymd(y, mZero, d) { return y + '-' + String(mZero+1).padStart(2,'0') + '-' + String(d).padStart(2,'0'); }
 function holidayName(y, mZero, d) {
-  var key = y + '-' + String(mZero+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
-  if (KR_HOLIDAYS[key]) return KR_HOLIDAYS[key];
-  if (y < 2025 || y > 2027) {
-    var mmdd = (mZero+1) + '-' + d;
-    if (KR_FIXED_HOLIDAY_NAMES[mmdd]) return KR_FIXED_HOLIDAY_NAMES[mmdd];
+  var key = ymd(y, mZero, d);
+  // 직접 지정/해제한 빨간 날이 가장 우선
+  if (typeof P !== 'undefined' && P && P.hol && key in P.hol) return P.hol[key] || null;
+  if (y >= 2025 && y <= 2027) return KR_HOLIDAYS[key] || null;
+  return autoHolidays(y)[key] || null;
+}
+
+// ===== 2025~2027 외의 연도: 공휴일 자동 계산 =====
+// 고정 공휴일 + 음력 공휴일(설날·부처님오신날·추석, 내장 음력 달력으로 계산) + 대체공휴일 규칙
+var AUTO_HOL_CACHE = {};
+function findLunarDay(y, lm, ld, fromM, fromD, toM, toD) {
+  var t = new Date(y, fromM - 1, fromD), end = new Date(y, toM - 1, toD);
+  for (; t <= end; t.setDate(t.getDate() + 1)) {
+    var L = lunarOf(t.getFullYear(), t.getMonth(), t.getDate());
+    if (L && L.m === String(lm) && L.d === ld) return new Date(t);
   }
   return null;
+}
+function autoHolidays(y) {
+  if (AUTO_HOL_CACHE[y]) return AUTO_HOL_CACHE[y];
+  var map = {};            // 날짜 → [이름...]
+  function add(dt, name) { var k = ymd(dt.getFullYear(), dt.getMonth(), dt.getDate()); (map[k] = map[k] || []).push(name); return k; }
+  function D(m, d) { return new Date(y, m - 1, d); }
+  function shift(dt, n) { var x = new Date(dt); x.setDate(x.getDate() + n); return x; }
+  // 고정 공휴일 (대체공휴일 적용 여부)
+  var fixed = [[1,1,'신정',false],[3,1,'삼일절',true],[5,1,'노동절',false],[5,5,'어린이날',true],[6,6,'현충일',false],
+               [7,17,'제헌절',true],[8,15,'광복절',true],[10,3,'개천절',true],[10,9,'한글날',true],[12,25,'성탄절',true]];
+  var subs = [];  // 대체공휴일을 따질 대상
+  fixed.forEach(function(f){ var dt = D(f[0], f[1]); add(dt, f[2]); if (f[3]) subs.push({ dt:dt, kind:'single' }); });
+  var seol = findLunarDay(y - 0, 1, 1, 1, 15, 2, 25);
+  var buddha = findLunarDay(y, 4, 8, 4, 15, 6, 15);
+  var chuseok = findLunarDay(y, 8, 15, 8, 25, 10, 15);
+  if (buddha) { add(buddha, '부처님오신날'); subs.push({ dt:buddha, kind:'single' }); }
+  [[seol, '설날'], [chuseok, '추석']].forEach(function(g){
+    if (!g[0]) return;
+    var days = [shift(g[0], -1), g[0], shift(g[0], 1)];
+    add(days[0], g[1] + ' 연휴'); add(days[1], g[1]); add(days[2], g[1] + ' 연휴');
+    subs.push({ days:days, kind:'triple' });
+  });
+  // 국회의원선거일 (법정 날짜)
+  if (y === 2028) add(D(4, 12), '국회의원선거일');
+  // 대체공휴일: 단일 공휴일은 토·일 또는 다른 공휴일과 겹치면, 설·추석 연휴는 일요일 또는 다른 공휴일과 겹치면
+  function isHol(dt) { return !!map[ymd(dt.getFullYear(), dt.getMonth(), dt.getDate())]; }
+  function nextWeekday(dt) { var x = shift(dt, 1); while (x.getDay() === 0 || x.getDay() === 6 || isHol(x)) x = shift(x, 1); return x; }
+  subs.sort(function(a, b){ return (a.dt || a.days[0]) - (b.dt || b.days[0]); });
+  var used = {};   // 겹친 날은 대체공휴일 하루만
+  subs.forEach(function(g){
+    if (g.kind === 'single') {
+      var k = ymd(g.dt.getFullYear(), g.dt.getMonth(), g.dt.getDate());
+      var wk = g.dt.getDay();
+      if (used[k]) return;
+      if (wk === 0 || wk === 6 || map[k].length > 1) { used[k] = 1; add(nextWeekday(g.dt), '대체공휴일'); }
+    } else {
+      var n = 0;
+      g.days.forEach(function(dt){ var k = ymd(dt.getFullYear(), dt.getMonth(), dt.getDate()); if (!used[k] && (dt.getDay() === 0 || map[k].length > 1)) { n++; used[k] = 1; } });
+      var last = g.days[2];
+      for (var i = 0; i < n; i++) { last = nextWeekday(last); add(last, '대체공휴일'); }
+    }
+  });
+  var out = {};
+  for (var k in map) out[k] = map[k].join('·');
+  return (AUTO_HOL_CACHE[y] = out);
 }
 
 // ===== 음력 (브라우저 내장 한국 음력 달력 사용, 인터넷 불필요) =====
@@ -945,6 +1007,11 @@ function edSelect(key) {
   info.innerHTML = '<b>' + (+dt[1]) + '/' + (+dt[2]) + ' ' + kind + '</b>';
   tools.style.display = 'inline-flex';
   document.getElementById('ed-text-wrap').style.display = parts[1] === 'num' ? 'none' : '';
+  document.getElementById('ed-hol-wrap').style.display = parts[1] === 'num' ? 'inline-flex' : 'none';
+  if (parts[1] === 'num') {
+    var dd = parts[0].split('-');
+    document.getElementById('ed-hol').value = holidayName(+dd[0], dd[1] - 1, +dd[2]) || '';
+  }
   document.getElementById('ed-text').value = el.textContent;
 }
 function edOv(key) { if (!P.ov) P.ov = {}; return P.ov[key] || (P.ov[key] = {}); }
@@ -977,6 +1044,16 @@ function edSize(d) {
   edRefresh(edSel);
 }
 function edText(v) { if (!edSel) return; edOv(edSel).t = v; edRefresh(edSel); }
+// 빨간 날 지정: true = 공휴일로, false = 평일로, null = 자동(직접 지정 해제)
+function edHoliday(mode) {
+  if (!edSel) return;
+  var date = edSel.split('|')[0];
+  if (!P.hol) P.hol = {};
+  if (mode === null) delete P.hol[date];
+  else if (mode) P.hol[date] = document.getElementById('ed-hol').value.trim() || '공휴일';
+  else P.hol[date] = false;
+  edRefresh(edSel);
+}
 function edHide() { if (!edSel) return; edOv(edSel).hide = true; var k = edSel; edRefresh(k); edSelect(null); }
 function edReset() { if (!edSel || !P.ov) return; delete P.ov[edSel]; edRefresh(edSel); }
 function edResetAll() {
