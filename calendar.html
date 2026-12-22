@@ -61,6 +61,11 @@
 
   /* ===== 용지 (여러 칸으로 나뉨) ===== */
   .stage { display:flex; justify-content:center; }
+  /* 화면 배율: zoom 대신 transform(scale)을 써서 브라우저마다 좌표·인쇄가 어긋나지 않게 */
+  #page-wrap { position:relative; flex:0 0 auto; }
+  .page { transform-origin:0 0; transform:scale(var(--z, 1)); }
+  .cbw { flex:0 0 auto; width:calc(var(--cw) * var(--z, 1)); height:calc(var(--ch) * var(--z, 1)); }
+  .cont .cal-box { transform-origin:0 0; transform:scale(var(--z, 1)); }
   .page {
     position:relative; background:#fff;
     outline:1px solid #e4e8f0; border-radius:4px;   /* 테두리가 크기에 영향 주지 않게 outline 사용 */
@@ -193,12 +198,16 @@
     body { background:#fff; padding:0; }
     .toolbar, .settings, .hint, .cal-resize-handle, .show-bar { display:none !important; }
     .stage { display:block; }
-    .page { box-shadow:none; border:none; outline:none; border-radius:0; margin:0; zoom:1 !important; }
+    html { --z:1 !important; }
+    #page-wrap { width:auto !important; height:auto !important; }
+    .page { box-shadow:none; border:none; outline:none; border-radius:0; margin:0; transform:none !important; }
     .multi .cal-box, .multi .cal-box.sel { outline:none; }
-    .cont { gap:0; padding:0; zoom:1 !important; }
-    .cont .cal-box { box-shadow:none; border:none; outline:none; border-radius:0; break-after:page; page-break-after:always; }
-    .cont .cal-box:not(.print-me) { display:none !important; }
-    .cont .cal-box.print-me { break-after:auto; page-break-after:auto; }
+    .cont { gap:0; padding:0; }
+    .cont .cal-box { transform:none !important; }
+    .cont .cal-box { box-shadow:none; border:none; outline:none; border-radius:0; }
+    .cont .cbw { break-after:page; page-break-after:always; }
+    .cont .cbw:not(:has(.print-me)) { display:none !important; }
+    .cont .cbw:has(.print-me) { break-after:auto; page-break-after:auto; }
   }
 </style>
 </head>
@@ -345,9 +354,9 @@
 </div>
 
 <div class="stage" id="stage">
-  <div class="page" id="page">
+  <div id="page-wrap"><div class="page" id="page">
     <div class="cal-resize-handle" id="cal-resize-handle"></div>
-  </div>
+  </div></div>
 </div>
 <div class="cont" id="cont"></div>
 <div class="edit-panel" id="edit-panel">
@@ -580,9 +589,16 @@ function currentZoom() {
   var avail = Math.max(200, (isCont() ? document.documentElement.clientWidth - 44 : document.getElementById('stage').clientWidth - 4));
   return Math.min(1, avail / ((isCont() ? P.cw : P.w) * MM));
 }
+function setWrapSize() {
+  var page = document.getElementById('page'), wrap = document.getElementById('page-wrap');
+  var z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+  wrap.style.width = (page.offsetWidth * z) + 'px';
+  wrap.style.height = (page.offsetHeight * z) + 'px';
+}
 function applyZoom() {
   var z = currentZoom();
-  document.getElementById(isCont() ? 'cont' : 'page').style.zoom = z;
+  document.documentElement.style.setProperty('--z', z);
+  setWrapSize();
   fitAll();
 }
 function applyPage() {
@@ -723,11 +739,7 @@ function fitAll() {
 }
 function fitSlot(i) { var b = boxOf(i); if (b) fitBox(b, SLOTS[i]); }
 // 화면 배율(zoom)과 상관없이 항상 실제 크기(배율 1)에서 계산 → 화면과 인쇄 결과가 같게
-function fitBox(box, s) {
-  var host = box.closest('#page, #cont'), oz = host ? host.style.zoom : '';
-  if (host && oz && oz !== '1') host.style.zoom = 1;
-  try { fitBoxInner(box, s); } finally { if (host && oz && oz !== '1') host.style.zoom = oz; }
-}
+function fitBox(box, s) { fitBoxInner(box, s); }
 function fitBoxInner(box, s) {
   // 칸이 넓으면 숫자를 가로로 살짝 늘림 (최대 1.3배)
   var grid = box.querySelector('.cal-grid');
@@ -889,8 +901,10 @@ function addContMonths(from, to, atTop) {
   var cont = document.getElementById('cont');
   var made = [];
   for (var o = from; o <= to; o++) made.push(makeContBox(o));
-  if (atTop) made.slice().reverse().forEach(function(b){ cont.insertBefore(b, cont.firstChild); });
-  else made.forEach(function(b){ cont.appendChild(b); });
+  // 달마다 감싸는 틀(.cbw)이 화면 배율만큼의 자리를 차지
+  var wraps = made.map(function(b){ var w = document.createElement('div'); w.className = 'cbw'; w.appendChild(b); return w; });
+  if (atTop) wraps.slice().reverse().forEach(function(w){ cont.insertBefore(w, cont.firstChild); });
+  else wraps.forEach(function(w){ cont.appendChild(w); });
   made.forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
 }
 function buildCont(keepOffset) {
@@ -909,7 +923,7 @@ function buildCont(keepOffset) {
     b.classList.toggle('on', b.getAttribute('data-p') === 'CONT');
   });
   document.getElementById('hint').textContent = '';
-  cont.style.zoom = currentZoom();
+  document.documentElement.style.setProperty('--z', currentZoom());
   addContMonths(contRange.from, contRange.to, false);
   fillControls();
   scrollToMonth(target);
@@ -960,7 +974,7 @@ function contUp() {
   window.removeEventListener('mousemove', contMove); window.removeEventListener('mouseup', contUp);
   window.removeEventListener('touchmove', contMove); window.removeEventListener('touchend', contUp);
   var top = box.getBoundingClientRect().top;
-  document.getElementById('cont').style.zoom = currentZoom();   // 화면 폭 맞춤 배율 다시 계산
+  document.documentElement.style.setProperty('--z', currentZoom());   // 화면 폭 맞춤 배율 다시 계산
   fitAll();
   window.scrollBy(0, box.getBoundingClientRect().top - top);
   saveAll();
@@ -1225,7 +1239,7 @@ window.addEventListener('scroll', function(){
     var w = Math.max(1, sw + (p.clientX - sx) / z);
     var h = Math.max(1, sh + (p.clientY - sy) / z);
     P.w = w / MM; P.h = h / MM;
-    page.style.width = w + 'px'; page.style.height = h + 'px';
+    page.style.width = w + 'px'; page.style.height = h + 'px'; setWrapSize();
     document.getElementById('n-w').value = Math.round(P.w);
     document.getElementById('n-h').value = Math.round(P.h);
     fitAll();
@@ -1258,7 +1272,7 @@ window.addEventListener('beforeprint', function(){
   if (isCont()) {
     var o = topContOffset();
     contBoxes().forEach(function(b){ b.classList.toggle('print-me', +b.getAttribute('data-o') === o); });
-  } document.getElementById(isCont() ? 'cont' : 'page').style.zoom = 1; fitAll(); });
+  } fitAll(); });
 window.addEventListener('afterprint', function(){ document.body.classList.remove('printing'); applyZoom(); });
 window.addEventListener('resize', function(){ if (P.zoom === 'fit') applyZoom(); else fitAll(); });
 
