@@ -63,7 +63,7 @@
   .stage { display:flex; justify-content:center; }
   .page {
     position:relative; background:#fff;
-    border:1px solid #e4e8f0; border-radius:4px;
+    outline:1px solid #e4e8f0; border-radius:4px;   /* 테두리가 크기에 영향 주지 않게 outline 사용 */
     box-shadow:0 4px 18px rgba(0,0,0,0.08);
     display:grid; overflow:hidden;
     -webkit-print-color-adjust:exact; print-color-adjust:exact;
@@ -141,7 +141,7 @@
   .single-only { display:none; }
   .cont-mode .single-only { display:inline; }
   .cont .cal-box {
-    background:#fff; border:1px solid #e4e8f0; border-radius:4px; box-shadow:0 4px 18px rgba(0,0,0,0.08);
+    background:#fff; outline:1px solid #e4e8f0; border-radius:4px; box-shadow:0 4px 18px rgba(0,0,0,0.08);
     cursor:default; flex:0 0 auto; scroll-margin-top:90px;
     -webkit-print-color-adjust:exact; print-color-adjust:exact;
   }
@@ -193,10 +193,10 @@
     body { background:#fff; padding:0; }
     .toolbar, .settings, .hint, .cal-resize-handle, .show-bar { display:none !important; }
     .stage { display:block; }
-    .page { box-shadow:none; border:none; border-radius:0; margin:0; zoom:1 !important; }
+    .page { box-shadow:none; border:none; outline:none; border-radius:0; margin:0; zoom:1 !important; }
     .multi .cal-box, .multi .cal-box.sel { outline:none; }
     .cont { gap:0; padding:0; zoom:1 !important; }
-    .cont .cal-box { box-shadow:none; border:none; border-radius:0; break-after:page; page-break-after:always; }
+    .cont .cal-box { box-shadow:none; border:none; outline:none; border-radius:0; break-after:page; page-break-after:always; }
     .cont .cal-box:not(.print-me) { display:none !important; }
     .cont .cal-box.print-me { break-after:auto; page-break-after:auto; }
   }
@@ -722,7 +722,13 @@ function fitAll() {
   for (var i = 0; i < SLOTS.length; i++) fitSlot(i);
 }
 function fitSlot(i) { var b = boxOf(i); if (b) fitBox(b, SLOTS[i]); }
+// 화면 배율(zoom)과 상관없이 항상 실제 크기(배율 1)에서 계산 → 화면과 인쇄 결과가 같게
 function fitBox(box, s) {
+  var host = box.closest('#page, #cont'), oz = host ? host.style.zoom : '';
+  if (host && oz && oz !== '1') host.style.zoom = 1;
+  try { fitBoxInner(box, s); } finally { if (host && oz && oz !== '1') host.style.zoom = oz; }
+}
+function fitBoxInner(box, s) {
   // 칸이 넓으면 숫자를 가로로 살짝 늘림 (최대 1.3배)
   var grid = box.querySelector('.cal-grid');
   var cellW = grid.clientWidth / 7;
@@ -731,6 +737,8 @@ function fitBox(box, s) {
 
   var nums = box.querySelectorAll('.cal-day.holiday .num');
   for (var k = 0; k < nums.length; k++) nums[k].style.fontSize = '';
+  // 이전 계산 결과가 남아 다음 계산에 영향을 주지 않도록 먼저 모두 초기화
+  box.querySelectorAll('.cal-day .hname').forEach(function(h){ h.style.right = ''; h.style.bottom = ''; });
   applyOv(box);
   box.classList.remove('hn-side');
   var cells = box.querySelectorAll('.cal-day.holiday');
