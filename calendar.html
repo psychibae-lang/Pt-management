@@ -171,6 +171,7 @@
   .edit-mode .cal-day .ed-sel { outline:2px solid #f97316 !important; outline-offset:1px; }
   .edit-mode .cal-box { cursor:default; }
   .cal-day.ov-free { overflow:visible; z-index:3; }
+  .printing .page, .printing .cont .cal-box { border:none; }   /* 인쇄와 똑같은 상태에서 글자 맞춤 계산 */
   .edit-panel {
     display:none; position:fixed; z-index:40; left:50%; bottom:16px; transform:translateX(-50%);
     background:#fff; border:2px solid #f97316; border-radius:12px; padding:10px 12px;
@@ -767,6 +768,7 @@ function fitBox(box, s) {
     }
     num.style.fontSize = lo + 'px';
   }
+  applyOvMove(box);
 }
 function holidayFits(cell, raw) {
   var hn = cell.querySelector('.hname'); if (!hn) return true;
@@ -976,9 +978,20 @@ function applyOv(box) {
       if (o.t !== undefined && t !== 'num') el.textContent = o.t;
       if (o.fs) { el.style.fontSize = o.fs + 'px'; el.setAttribute('data-ovfs', '1'); }
       if (o.hide) el.style.display = 'none';
-      if (o.dx || o.dy) {
+      if (o.dx || o.dy) el.setAttribute('data-ovmv', '1');
+    });
+  });
+}
+// 옮긴 위치는 자동 맞춤 계산이 모두 끝난 뒤에 적용 (계산이 옮긴 글자에 흔들리지 않게 → 화면과 인쇄가 같게)
+function applyOvMove(box) {
+  if (!P.ov) return;
+  box.querySelectorAll('.cal-day[data-date]').forEach(function(cell){
+    ED_TYPES.forEach(function(t){
+      var el = cell.querySelector('.' + t); if (!el) return;
+      var o = P.ov[cell.getAttribute('data-date') + '|' + t];
+      if (o && (o.dx || o.dy)) {
         el.style.translate = (o.dx || 0) + 'px ' + (o.dy || 0) + 'px';
-        el.setAttribute('data-ovmv', '1'); cell.classList.add('ov-free');   // 옮긴 글자는 칸 밖으로 나가도 보이게
+        cell.classList.add('ov-free');   // 옮긴 글자는 칸 밖으로 나가도 보이게
       }
     });
   });
@@ -1204,12 +1217,13 @@ window.addEventListener('scroll', function(){
 
 // 인쇄할 때는 실제 크기(배율 1)로
 window.addEventListener('beforeprint', function(){
+  document.body.classList.add('printing');
   // 연속 보기에서는 지금 보고 있는 달 한 장만 인쇄
   if (isCont()) {
     var o = topContOffset();
     contBoxes().forEach(function(b){ b.classList.toggle('print-me', +b.getAttribute('data-o') === o); });
   } document.getElementById(isCont() ? 'cont' : 'page').style.zoom = 1; fitAll(); });
-window.addEventListener('afterprint', applyZoom);
+window.addEventListener('afterprint', function(){ document.body.classList.remove('printing'); applyZoom(); });
 window.addEventListener('resize', function(){ if (P.zoom === 'fit') applyZoom(); else fitAll(); });
 
 loadAll();
