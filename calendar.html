@@ -272,6 +272,17 @@
     </div>
   </div>
 
+  <div class="set-sec">설정 기억하기 <span style="color:#888;font-weight:700;">— 글자 크기·색·외곽선·음력 등 모양 설정을 10개까지 저장</span></div>
+  <div class="set-row" style="margin-bottom:8px;">
+    <select id="pr-sel" onchange="prPick()" style="min-width:170px;"></select>
+    <input type="text" id="pr-name" placeholder="이름 (예: 병원 벽걸이)" style="width:170px;padding:5px 6px;border:1px solid #ddd;border-radius:6px;font-size:14px;">
+    <button class="wide" onclick="prSave()" title="지금 선택한 칸의 모양 설정을 이 번호에 저장">💾 저장</button>
+    <button class="wide" onclick="prLoad()" title="저장한 설정을 선택한 칸에 적용 ('모든 칸 함께 편집'이면 모든 칸)">불러오기</button>
+    <button class="wide" onclick="prDelete()">삭제</button>
+    <span class="pick-msg" id="pr-msg" style="color:#059669;"></span>
+  </div>
+  <div class="set-row" id="pr-quick" style="margin-bottom:6px;"></div>
+
   <div class="set-sec"><span id="sel-title">선택한 칸</span>
     <button class="multi-only" onclick="applyToAll()" title="글자·색·외곽선 등 모양 설정을 모든 칸에 복사 (달은 그대로)">이 칸 모양을 모든 칸에 적용</button>
     <label class="multi-only" style="font-size:13px;color:#555;font-weight:700;"><input type="checkbox" id="c-link" onchange="P.link=this.checked;saveAll();"> 모든 칸 함께 편집</label>
@@ -887,6 +898,66 @@ function fillControls() {
   document.getElementById('s-lunar').value = s.lunar;
   document.getElementById('c-link').checked = !!P.link;
 }
+// ===== 설정 기억하기 (10개) — 용지·달과 상관없이 브라우저에 따로 저장 =====
+var PR_STORE = 'calendar-presets', PR_N = 10;
+function prAll() {
+  var a = null;
+  try { a = JSON.parse(localStorage.getItem(PR_STORE) || 'null'); } catch (e) {}
+  if (!Array.isArray(a)) a = [];
+  while (a.length < PR_N) a.push(null);
+  return a.slice(0, PR_N);
+}
+function prPut(a) { try { localStorage.setItem(PR_STORE, JSON.stringify(a)); } catch (e) {} }
+function prStyleOf(src) { var o = {}; for (var k in SLOT_DEFAULTS) o[k] = src[k]; return o; }
+function prMsg(t) { var m = document.getElementById('pr-msg'); m.textContent = t; clearTimeout(prMsg.t); prMsg.t = setTimeout(function(){ m.textContent = ''; }, 2500); }
+function prRender() {
+  var a = prAll(), sel = document.getElementById('pr-sel'), cur = sel.value || '0';
+  sel.innerHTML = a.map(function(p, i){
+    return '<option value="' + i + '">' + (i + 1) + '. ' + (p ? p.name : '(비어 있음)') + '</option>';
+  }).join('');
+  sel.value = cur;
+  // 저장된 설정은 버튼으로 바로 적용
+  var q = document.getElementById('pr-quick');
+  var btns = a.map(function(p, i){
+    if (!p) return '';
+    return '<button class="wide" onclick="prLoad(' + i + ')" title="' + p.name + ' 적용" style="border-left:6px solid ' + p.style.hdbg + ';">' + (i + 1) + '. ' + p.name + '</button>';
+  }).join('');
+  q.innerHTML = btns ? '<span class="name">바로 적용</span>' + btns : '';
+  prPick();
+}
+function prPick() {
+  var i = +document.getElementById('pr-sel').value, p = prAll()[i];
+  document.getElementById('pr-name').value = p ? p.name : '';
+}
+function prSave() {
+  var i = +document.getElementById('pr-sel').value, a = prAll();
+  var name = document.getElementById('pr-name').value.trim() || ('설정 ' + (i + 1));
+  if (a[i] && a[i].name !== name && !confirm((i + 1) + '번 "' + a[i].name + '"을(를) 지금 설정으로 덮어쓸까요?')) return;
+  a[i] = { name:name, style:prStyleOf(cur()) };
+  prPut(a); prRender(); prMsg((i + 1) + '번에 저장했어요');
+}
+function prLoad(idx) {
+  var i = (idx === undefined) ? +document.getElementById('pr-sel').value : idx;
+  var p = prAll()[i]; if (!p) { prMsg('비어 있는 번호예요'); return; }
+  var st = p.style;
+  if (isCont()) {
+    for (var k in SLOT_DEFAULTS) if (st[k] !== undefined) P.cs[k] = st[k];
+    contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
+  } else {
+    targets().forEach(function(t){
+      for (var k in SLOT_DEFAULTS) if (st[k] !== undefined) SLOTS[t][k] = st[k];
+      renderSlot(t);
+    });
+  }
+  saveAll(); fillControls(); prMsg('"' + p.name + '" 적용했어요');
+}
+function prDelete() {
+  var i = +document.getElementById('pr-sel').value, a = prAll();
+  if (!a[i]) return;
+  if (!confirm((i + 1) + '번 "' + a[i].name + '"을(를) 삭제할까요?')) return;
+  a[i] = null; prPut(a); prRender(); prMsg('삭제했어요');
+}
+
 function applyToAll() {
   var src = SLOTS[sel];
   SLOTS.forEach(function(s, i){ if (i !== sel) { SLOTS[i] = newSlot(src, s.offset); renderSlot(i); } });
@@ -1315,6 +1386,7 @@ window.addEventListener('resize', function(){
 loadAll();
 buildPage();
 updateZoomBtn();
+prRender();
 if (P.barHidden) toggleBar(false);
 </script>
 </body>
