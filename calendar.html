@@ -618,7 +618,7 @@ function applyPage() {
   page.style.width = P.w + 'mm';
   page.style.height = P.h + 'mm';
   page.style.gridTemplateColumns = 'repeat(' + P.cols + ', minmax(0, 1fr))';
-  page.style.gridTemplateRows = 'repeat(' + P.rows + ', minmax(0, 1fr))';
+  page.style.gridTemplateRows = 'repeat(' + P.rows + ', calc(100% / ' + P.rows + '))';   // 인쇄에서도 칸 높이가 정확히 같게
   page.classList.toggle('multi', SLOTS.length > 1);
   document.getElementById('n-w').value = Math.round(P.w);
   document.getElementById('n-h').value = Math.round(P.h);
@@ -740,6 +740,7 @@ function renderBox(box, s, offset) {
 
   var grid = box.querySelector('.cal-grid');
   grid.innerHTML = cells;
+  grid.setAttribute('data-rows', (total + trailing) / 7);
   grid.style.gridTemplateRows = 'repeat(' + ((total + trailing) / 7) + ', minmax(0, 1fr))';
   fitBox(box, s);
 }
@@ -753,8 +754,13 @@ function fitSlot(i) { var b = boxOf(i); if (b) fitBox(b, SLOTS[i]); }
 // 화면 배율(zoom)과 상관없이 항상 실제 크기(배율 1)에서 계산 → 화면과 인쇄 결과가 같게
 function fitBox(box, s) { fitBoxInner(box, s); }
 function fitBoxInner(box, s) {
-  // 칸이 넓으면 숫자를 가로로 살짝 늘림 (최대 1.3배)
   var grid = box.querySelector('.cal-grid');
+  // 줄 높이를 화면에서 잰 값(px)으로 고정 → 인쇄할 때 줄 높이가 달라지지 않게
+  var nRows = +grid.getAttribute('data-rows') || 6;
+  grid.style.gridTemplateRows = 'repeat(' + nRows + ', minmax(0, 1fr))';
+  var gh = grid.clientHeight;
+  if (gh > 0) grid.style.gridTemplateRows = 'repeat(' + nRows + ', ' + (gh / nRows).toFixed(2) + 'px)';
+  // 칸이 넓으면 숫자를 가로로 살짝 늘림 (최대 1.3배)
   var cellW = grid.clientWidth / 7;
   var sx = Math.max(1, Math.min(1.3, (cellW * 0.45) / (s.day * 1.15)));
   box.style.setProperty('--sx', sx);
