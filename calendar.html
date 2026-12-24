@@ -116,6 +116,11 @@
     /* 날짜 아래: 칸의 왼쪽 아래 끝에 붙임 */
     position:absolute; left:calc(var(--fs-day) * 0.22); bottom:3px; right:3px; z-index:1;
   }
+  /* 공휴일 이름에도 음력처럼 반투명 흰 바탕 → 숫자와 조금 겹쳐도 잘 보이게 */
+  .cal-day .hname .hn-t {
+    background:rgba(255,255,255,0.85); padding:0 2px; border-radius:3px;
+    -webkit-box-decoration-break:clone; box-decoration-break:clone;
+  }
   /* 칸 높이가 부족하면 공휴일 이름을 날짜 옆으로 */
   .hn-side .cal-day { display:flex; align-items:flex-start; gap:0.3em; }
   .hn-side .cal-day .hname { position:static; margin-top:0.15em; flex:1 1 auto; min-width:0; }
@@ -228,6 +233,7 @@
     <button data-p="CONT" onclick="setPaper('CONT')">연속</button>
   </span>
   <span class="spacer"></span>
+  <button id="btn-zoom" onclick="toggleRealSize()" title="실제 크기(100%)로 보면서 편집 ↔ 화면 폭에 맞춤">🔍 실제 크기</button>
   <button id="btn-edit" onclick="toggleEdit()" title="공휴일·음력·날짜 글자를 하나씩 끌어서 옮기거나 크기를 바꿈">✏ 글자 편집</button>
   <button onclick="toggleSettings()">⚙ 설정</button>
   <button class="primary" onclick="window.print()">🖨 인쇄</button>
@@ -583,7 +589,13 @@ function setLayout(c, r) {
   if (r !== null && parseInt(r,10) > 0) P.rows = Math.min(12, parseInt(r,10));
   P.paper = 'custom'; syncSlotCount(); saveAll(); buildPage();
 }
-function setZoom(v) { P.zoom = v; saveAll(); applyZoom(); }
+function setZoom(v) { P.zoom = v; saveAll(); applyZoom(); updateZoomBtn(); }
+function toggleRealSize() { setZoom(P.zoom === '1' ? 'fit' : '1'); }
+function updateZoomBtn() {
+  var b = document.getElementById('btn-zoom'); if (!b) return;
+  b.textContent = P.zoom === '1' ? '🔍 화면 맞춤' : '🔍 실제 크기';
+  document.getElementById('s-zoom').value = P.zoom;
+}
 function currentZoom() {
   if (P.zoom !== 'fit') return parseFloat(P.zoom) || 1;
   var avail = Math.max(200, (isCont() ? document.documentElement.clientWidth - 44 : document.getElementById('stage').clientWidth - 4));
@@ -720,7 +732,7 @@ function renderBox(box, s, offset) {
     var dkey = y + '-' + String(mZero+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
     cells += '<div class="' + cls + '" data-date="' + dkey + '"' + (h ? ' title="' + h + '"' : '') + '>' +
              '<span class="num">' + d + '</span>' +
-             (h && s.hname ? '<span class="hname">' + h + '</span>' : '') + lunarHtml(s, y, mZero, d) + '</div>';
+             (h && s.hname ? '<span class="hname"><span class="hn-t">' + h + '</span></span>' : '') + lunarHtml(s, y, mZero, d) + '</div>';
   }
   var total = startDow + daysInMonth;
   var trailing = (7 - (total % 7)) % 7;
@@ -998,7 +1010,7 @@ function applyOv(box) {
       el.style.translate = ''; el.removeAttribute('data-ovfs'); el.removeAttribute('data-ovmv');
       if (t !== 'num') { el.style.fontSize = ''; el.style.display = ''; }
       if (!o) return;
-      if (o.t !== undefined && t !== 'num') el.textContent = o.t;
+      if (o.t !== undefined && t !== 'num') (el.querySelector('.hn-t') || el).textContent = o.t;
       if (o.fs) { el.style.fontSize = o.fs + 'px'; el.setAttribute('data-ovfs', '1'); }
       if (o.hide) el.style.display = 'none';
       if (o.dx || o.dy) el.setAttribute('data-ovmv', '1');
@@ -1266,18 +1278,29 @@ window.addEventListener('scroll', function(){
 })();
 
 // 인쇄할 때는 실제 크기(배율 1)로
+var isPrinting = false;
 window.addEventListener('beforeprint', function(){
+  isPrinting = true;
   document.body.classList.add('printing');
   // 연속 보기에서는 지금 보고 있는 달 한 장만 인쇄
   if (isCont()) {
     var o = topContOffset();
     contBoxes().forEach(function(b){ b.classList.toggle('print-me', +b.getAttribute('data-o') === o); });
-  } fitAll(); });
-window.addEventListener('afterprint', function(){ document.body.classList.remove('printing'); applyZoom(); });
-window.addEventListener('resize', function(){ if (P.zoom === 'fit') applyZoom(); else fitAll(); });
+  }
+  // 화면에서 계산된 배치를 그대로 인쇄 (인쇄 중에는 다시 계산하지 않음)
+});
+window.addEventListener('afterprint', function(){ isPrinting = false; document.body.classList.remove('printing'); });
+var resizeT = null;
+window.addEventListener('resize', function(){
+  // 인쇄 미리보기가 창 크기를 바꿔도 배치를 다시 계산하지 않음
+  if (isPrinting || window.matchMedia('print').matches) return;
+  clearTimeout(resizeT);
+  resizeT = setTimeout(function(){ if (isPrinting) return; if (P.zoom === 'fit') applyZoom(); }, 150);
+});
 
 loadAll();
 buildPage();
+updateZoomBtn();
 if (P.barHidden) toggleBar(false);
 </script>
 </body>
