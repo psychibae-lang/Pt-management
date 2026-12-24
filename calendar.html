@@ -995,6 +995,12 @@ function contUp() {
 // ===== 글자 하나씩 편집 (옮기기 · 크기 · 글자 바꾸기 · 숨기기) =====
 // 날짜별로 저장: P.ov['2027-02-07|hname'] = { dx, dy, fs, t, hide }
 var ED_TYPES = ['num', 'hname', 'lunar'];
+// 옮기기는 transform으로 적용 (translate 속성은 일부 브라우저 인쇄에서 빠짐)
+function setMove(el, dx, dy) {
+  var t = (dx || dy) ? 'translate(' + (dx || 0) + 'px, ' + (dy || 0) + 'px)' : '';
+  if (el.classList.contains('num')) el.style.transform = t ? t + ' scaleX(var(--sx))' : '';
+  else el.style.transform = t;
+}
 function ovKey(el) {
   var cell = el.closest('.cal-day'); if (!cell || !cell.getAttribute('data-date')) return null;
   for (var i = 0; i < ED_TYPES.length; i++) if (el.classList.contains(ED_TYPES[i])) return cell.getAttribute('data-date') + '|' + ED_TYPES[i];
@@ -1007,7 +1013,7 @@ function applyOv(box) {
     ED_TYPES.forEach(function(t){
       var el = cell.querySelector('.' + t); if (!el) return;
       var o = P.ov[cell.getAttribute('data-date') + '|' + t];
-      el.style.translate = ''; el.removeAttribute('data-ovfs'); el.removeAttribute('data-ovmv');
+      setMove(el, 0, 0); el.removeAttribute('data-ovfs'); el.removeAttribute('data-ovmv');
       if (t !== 'num') { el.style.fontSize = ''; el.style.display = ''; }
       if (!o) return;
       if (o.t !== undefined && t !== 'num') (el.querySelector('.hn-t') || el).textContent = o.t;
@@ -1025,7 +1031,7 @@ function applyOvMove(box) {
       var el = cell.querySelector('.' + t); if (!el) return;
       var o = P.ov[cell.getAttribute('data-date') + '|' + t];
       if (o && (o.dx || o.dy)) {
-        el.style.translate = (o.dx || 0) + 'px ' + (o.dy || 0) + 'px';
+        setMove(el, o.dx, o.dy);
         cell.classList.add('ov-free');   // 옮긴 글자는 칸 밖으로 나가도 보이게
       }
     });
@@ -1149,7 +1155,7 @@ document.addEventListener('pointermove', function(e){
   if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
   if (!d.moved) return;
   e.preventDefault();
-  document.querySelectorAll('.ed-sel').forEach(function(x){ x.style.translate = nx + 'px ' + ny + 'px'; x.closest('.cal-day').classList.add('ov-free'); });
+  document.querySelectorAll('.ed-sel').forEach(function(x){ setMove(x, nx, ny); x.closest('.cal-day').classList.add('ov-free'); });
   d.nx = nx; d.ny = ny;
 });
 function edEndDrag() {
@@ -1181,7 +1187,7 @@ document.addEventListener('keydown', function(e){
   if (!m) { if (e.key === 'Escape') edSelect(null); return; }
   e.preventDefault();
   o.dx = (o.dx || 0) + m[0]; o.dy = (o.dy || 0) + m[1];
-  document.querySelectorAll('.ed-sel').forEach(function(x){ x.style.translate = o.dx + 'px ' + o.dy + 'px'; x.closest('.cal-day').classList.add('ov-free'); });
+  document.querySelectorAll('.ed-sel').forEach(function(x){ setMove(x, o.dx, o.dy); x.closest('.cal-day').classList.add('ov-free'); });
   edCleanup(edSel); saveAll();
   clearTimeout(edKeyT); var k = edSel; edKeyT = setTimeout(function(){ var el = edEl(k); if (el) edStay(k, el.getBoundingClientRect(), currentZoom()); }, 400);
 });
