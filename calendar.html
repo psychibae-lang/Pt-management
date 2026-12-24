@@ -228,7 +228,8 @@
   <span class="paper-btns" id="paper-btns">
     <button data-p="A4L" onclick="setPaper('A4L')">A4 가로</button>
     <button data-p="A4P" onclick="setPaper('A4P')">A4 세로</button>
-    <button data-p="A3" onclick="setPaper('A3')">A3 (2개월)</button>
+    <button data-p="A3" onclick="setPaper('A3')" title="297×420mm · 위아래 2칸">A3 세로</button>
+    <button data-p="A3L" onclick="setPaper('A3L')" title="420×297mm · 좌우 2칸">A3 가로</button>
     <button data-p="A2" onclick="setPaper('A2')">A2 (6개월)</button>
     <button data-p="CONT" onclick="setPaper('CONT')">연속</button>
   </span>
@@ -511,7 +512,8 @@ var SLOT_DEFAULTS = { hd:44, day:30, hn:12, lu:12, hname:true, hnpos:'auto', tod
 var PAPERS = {
   A4L: { w:297, h:210, cols:1, rows:1 },
   A4P: { w:210, h:297, cols:1, rows:1 },
-  A3:  { w:297, h:420, cols:1, rows:2 },   // 가로 297 × 세로 420 → 297×210 칸 2개
+  A3:  { w:297, h:420, cols:1, rows:2 },   // 가로 297 × 세로 420 → 297×210 칸 2개 (위아래)
+  A3L: { w:420, h:297, cols:2, rows:1 },   // 가로 420 × 세로 297 → 210×297 칸 2개 (좌우)
   A2:  { w:420, h:594, cols:2, rows:3 }    // 가로 420 × 세로 594 → 210×198 칸 6개
 };
 var P = null;      // 용지 설정 { paper, w, h, cols, rows, zoom, link }
@@ -631,7 +633,7 @@ function applyPage() {
   var st = document.getElementById('page-style');
   if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
   st.textContent = '@page { size:' + P.w + 'mm ' + P.h + 'mm; margin:0; }';
-  var names = { A4L:'A4 가로', A4P:'A4 세로', A3:'A3', A2:'A2', custom:'사용자 지정' };
+  var names = { A4L:'A4 가로', A4P:'A4 세로', A3:'A3 세로', A3L:'A3 가로', A2:'A2', custom:'사용자 지정' };
   document.getElementById('hint').textContent =
     (names[P.paper] || '') + ' ' + Math.round(P.w) + '×' + Math.round(P.h) + 'mm · ' +
     (SLOTS.length > 1 ? SLOTS.length + '칸 — 칸을 눌러 선택하면 그 칸만 따로 편집돼요 · ' : '') +
