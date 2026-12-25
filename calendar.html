@@ -131,6 +131,7 @@
   .cal-day .hname .hn-t { white-space:pre-line; }
   .cal-day.sat .num { color:#3b82f6; }
   .cal-day.sun .num, .cal-day.holiday .num { color:#ef4444; }
+  .cal-day.wk-red .num { color:#ef4444; }
   .cal-day.other .num { color:#dcdcdc; }
   .cal-day.other .hname { display:none; }
   .cal-day.today { background:#ede9fe; box-shadow:inset 0 0 0 2px #7c3aed; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -272,6 +273,21 @@
         <option value="0.75">75%</option><option value="1">100%</option>
       </select>
       <span class="unit">(인쇄는 항상 실제 크기)</span>
+    </div>
+    <div class="set-row">
+      <span class="name">요일 휴무</span>
+      <select id="wk-day">
+        <option value="1">월요일</option><option value="2">화요일</option><option value="3" selected>수요일</option>
+        <option value="4">목요일</option><option value="5">금요일</option><option value="6">토요일</option><option value="0">일요일</option>
+      </select>
+      <select id="wk-mode">
+        <option value="red">빨간 글자만</option>
+        <option value="name">빨간 글자 + 이름</option>
+        <option value="off">해제</option>
+      </select>
+      <input type="text" id="wk-name" value="휴진" placeholder="이름" style="width:70px;padding:5px 6px;border:1px solid #ddd;border-radius:6px;font-size:14px;">
+      <button class="wide" onclick="setWeekRule()">적용</button>
+      <span class="unit" id="wk-sum"></span>
     </div>
     <div class="set-row multi-only">
       <span class="name">여러 칸</span>
@@ -619,6 +635,24 @@ function setLayout(c, r) {
   if (r !== null && parseInt(r,10) > 0) P.rows = Math.min(12, parseInt(r,10));
   P.paper = 'custom'; syncSlotCount(); saveAll(); buildPage();
 }
+// ===== 요일 휴무: 매주 같은 요일을 빨간 날로 =====
+var WK_NAMES = ['일','월','화','수','목','금','토'];
+function setWeekRule() {
+  var d = document.getElementById('wk-day').value, m = document.getElementById('wk-mode').value;
+  var name = document.getElementById('wk-name').value.trim() || '휴진';
+  if (!P.wk) P.wk = {};
+  if (m === 'off') delete P.wk[d]; else P.wk[d] = { mode:m, name:name };
+  saveAll(); wkSummary();
+  if (isCont()) contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
+  else SLOTS.forEach(function(_, i){ renderSlot(i); });
+}
+function wkSummary() {
+  var el = document.getElementById('wk-sum'); if (!el) return;
+  var list = Object.keys(P.wk || {}).map(function(d){
+    var r = P.wk[d]; return WK_NAMES[d] + '요일: ' + (r.mode === 'name' ? '빨간 글자 + "' + r.name + '"' : '빨간 글자');
+  });
+  el.textContent = list.length ? '적용 중 — ' + list.join(', ') : '';
+}
 function setZoom(v) { P.zoom = v; saveAll(); applyZoom(); updateZoomBtn(); }
 function toggleRealSize() { setZoom(P.zoom === '1' ? 'fit' : '1'); }
 function updateZoomBtn() {
@@ -755,6 +789,10 @@ function renderBox(box, s, offset) {
     var dow = new Date(y, mZero, d).getDay();
     var h = holidayName(y, mZero, d);
     var cls = 'cal-day';
+    // 요일 휴무 (예: 매주 수요일 휴진) — 진짜 공휴일이 우선, '평일로' 지정한 날은 제외
+    var wkey = ymd(y, mZero, d);
+    var wr = (!h && P.wk && P.wk[dow] && !(P.hol && P.hol[wkey] === false)) ? P.wk[dow] : null;
+    if (wr) { if (wr.mode === 'name') h = wr.name || '휴진'; else cls += ' wk-red'; }
     if (dow===0) cls += ' sun';
     if (dow===6) cls += ' sat';
     if (h) cls += ' holiday';
@@ -1493,6 +1531,7 @@ loadAll();
 buildPage();
 updateZoomBtn();
 prRender();
+wkSummary();
 if (P.barHidden) toggleBar(false);
 </script>
 </body>
