@@ -194,6 +194,11 @@
     box-shadow:0 6px 24px rgba(0,0,0,0.18); font-size:13px; align-items:center; gap:6px; flex-wrap:wrap; max-width:96vw;
   }
   .edit-mode .edit-panel { display:flex; }
+  .edit-mode { padding-bottom:220px; }   /* 아래쪽 달도 편집 창 위로 올라오게 스크롤 여유 */
+  .edit-panel.at-top { bottom:auto; top:80px; }
+  .edit-panel.free { transform:none; bottom:auto; }
+  .edit-panel .ed-grip { cursor:move; color:#c2410c; font-size:18px; padding:0 4px; user-select:none; touch-action:none; }
+  .edit-panel.mini #ed-info, .edit-panel.mini #ed-tools, .edit-panel.mini .ed-more { display:none !important; }
   .edit-panel b { color:#c2410c; margin-right:4px; }
   .edit-panel button { border:1px solid #ddd; background:#fff; border-radius:6px; padding:4px 9px; font-size:13px; font-weight:800; color:#555; cursor:pointer; }
   .edit-panel button:hover { background:#fff7ed; color:#c2410c; }
@@ -383,6 +388,7 @@
 </div>
 <div class="cont" id="cont"></div>
 <div class="edit-panel" id="edit-panel">
+  <span class="ed-grip" id="ed-grip" title="끌어서 편집 창을 원하는 곳으로 옮기기">⠿</span>
   <span id="ed-info" class="muted">편집할 글자(날짜·공휴일·음력)를 누르거나 끌어서 옮기세요 · 키보드 화살표로 1px씩 (Shift는 5px)</span>
   <span id="ed-tools" style="display:none;align-items:center;gap:6px;flex-wrap:wrap;">
     <button onclick="edSize(-1)" title="글자 작게">가−</button>
@@ -397,7 +403,9 @@
     <button onclick="edHide()">숨기기</button>
     <button onclick="edReset()">이 글자 원래대로</button>
   </span>
-  <button onclick="edResetAll()" title="직접 옮기거나 바꾼 모든 글자를 원래대로">전체 원래대로</button>
+  <button class="ed-more" onclick="edResetAll()" title="직접 옮기거나 바꾼 모든 글자를 원래대로">전체 원래대로</button>
+  <button onclick="edPanelFlip()" title="편집 창을 화면 위/아래로">⇅ 위/아래</button>
+  <button onclick="edPanelMini()" id="ed-mini-btn" title="편집 창 작게/크게">▁ 작게</button>
   <button onclick="toggleEdit()">편집 끝</button>
 </div>
 <div class="hint" id="hint"></div>
@@ -1135,6 +1143,7 @@ function toggleEdit() {
   var on = !document.body.classList.contains('edit-mode');
   document.body.classList.toggle('edit-mode', on);
   document.getElementById('btn-edit').classList.toggle('editing', on);
+  if (on) edPanelApply();
   if (!on) edSelect(null);
 }
 function edEl(key) {
@@ -1210,6 +1219,38 @@ function edResetAll() {
   if (isCont()) contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
   else SLOTS.forEach(function(_, i){ renderSlot(i); });
 }
+// ===== 편집 창 위치: 끌어서 이동 · 위/아래 전환 · 작게 =====
+function edPanelApply() {
+  var el = document.getElementById('edit-panel'), pos = P.edPos || {};
+  el.classList.remove('free', 'at-top');
+  el.style.left = ''; el.style.top = '';
+  if (pos.free) {
+    el.classList.add('free');
+    el.style.left = Math.max(0, Math.min(window.innerWidth - 120, pos.x)) + 'px';
+    el.style.top = Math.max(0, Math.min(window.innerHeight - 50, pos.y)) + 'px';
+  } else if (pos.top) el.classList.add('at-top');
+  el.classList.toggle('mini', !!pos.mini);
+  document.getElementById('ed-mini-btn').textContent = pos.mini ? '▔ 크게' : '▁ 작게';
+}
+function edPanelFlip() { var pos = P.edPos || {}; P.edPos = { top: !(pos.top && !pos.free), mini: pos.mini }; saveAll(); edPanelApply(); }
+function edPanelMini() { P.edPos = P.edPos || {}; P.edPos.mini = !P.edPos.mini; saveAll(); edPanelApply(); }
+(function(){
+  var grip = document.getElementById('ed-grip'), panel = document.getElementById('edit-panel'), st = null;
+  grip.addEventListener('pointerdown', function(e){
+    var r = panel.getBoundingClientRect();
+    st = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault(); e.stopPropagation();
+  });
+  grip.addEventListener('pointermove', function(e){
+    if (!st) return;
+    P.edPos = { free:true, x: e.clientX - st.dx, y: e.clientY - st.dy, mini: (P.edPos || {}).mini };
+    edPanelApply();
+  });
+  grip.addEventListener('pointerup', function(){ if (st) { st = null; saveAll(); } });
+})();
+window.addEventListener('resize', function(){ if (P && P.edPos && P.edPos.free) edPanelApply(); });
+
 // 끌어서 옮기기
 var edDrag = null, edKeyT = null;
 var ED_SEL_CSS = '.cal-day .num, .cal-day .hname, .cal-day .lunar';
