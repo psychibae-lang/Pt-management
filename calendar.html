@@ -402,7 +402,11 @@
     </span>
     <button onclick="edHide()">숨기기</button>
     <button onclick="edReset()">이 글자 원래대로</button>
+    <button onclick="edResetCell()" title="이 날짜의 숫자·공휴일·음력을 모두 원래대로">이 칸 원래대로</button>
+    <button onclick="edResetMonth()" title="이 달에서 옮기거나 바꾼 글자를 모두 원래대로">이 달 원래대로</button>
   </span>
+  <select class="ed-more" id="ed-list" onchange="edPickList(this.value)" title="옮기거나 숨긴 글자 목록 — 가려져서 누를 수 없는 글자도 여기서 선택"
+    style="padding:4px 6px;border:1px solid #ddd;border-radius:6px;font-size:13px;max-width:190px;"></select>
   <button class="ed-more" onclick="edResetAll()" title="직접 옮기거나 바꾼 모든 글자를 원래대로">전체 원래대로</button>
   <button onclick="edPanelFlip()" title="편집 창을 화면 위/아래로">⇅ 위/아래</button>
   <button onclick="edPanelMini()" id="ed-mini-btn" title="편집 창 작게/크게">▁ 작게</button>
@@ -1143,7 +1147,7 @@ function toggleEdit() {
   var on = !document.body.classList.contains('edit-mode');
   document.body.classList.toggle('edit-mode', on);
   document.getElementById('btn-edit').classList.toggle('editing', on);
-  if (on) edPanelApply();
+  if (on) { edPanelApply(); edListRender(); }
   if (!on) edSelect(null);
 }
 function edEl(key) {
@@ -1156,7 +1160,17 @@ function edSelect(key) {
   edSel = key;
   var el = edEl(key);
   var tools = document.getElementById('ed-tools'), info = document.getElementById('ed-info');
-  if (!el) { tools.style.display = 'none'; info.textContent = '편집할 글자(날짜·공휴일·음력)를 누르거나 끌어서 옮기세요 · 키보드 화살표로 1px씩 (Shift는 5px)'; return; }
+  edListRender();
+  if (!key) { tools.style.display = 'none'; info.textContent = '편집할 글자(날짜·공휴일·음력)를 누르거나 끌어서 옮기세요 · 키보드 화살표로 1px씩 (Shift는 5px)'; return; }
+  if (!el) {
+    // 숨겼거나 지금 화면에 없는 글자: 원래대로 되돌리기만 가능
+    var p0 = key.split('|'), d0 = p0[0].split('-');
+    info.innerHTML = '<b>' + (+d0[1]) + '/' + (+d0[2]) + ' ' + { num:'날짜', hname:'공휴일', lunar:'음력' }[p0[1]] + '</b> <span class="muted">(숨김 또는 다른 달)</span>';
+    tools.style.display = 'inline-flex';
+    document.getElementById('ed-text-wrap').style.display = 'none';
+    document.getElementById('ed-hol-wrap').style.display = 'none';
+    return;
+  }
   document.querySelectorAll('.cal-day[data-date="' + key.split('|')[0] + '"] .' + key.split('|')[1]).forEach(function(e){ e.classList.add('ed-sel'); });
   var parts = key.split('|'), dt = parts[0].split('-');
   var kind = { num:'날짜', hname:'공휴일', lunar:'음력' }[parts[1]];
@@ -1169,6 +1183,43 @@ function edSelect(key) {
     document.getElementById('ed-hol').value = holidayName(+dd[0], dd[1] - 1, +dd[2]) || '';
   }
   document.getElementById('ed-text').value = el.textContent;
+}
+// 옮기거나 바꾼 글자 목록
+function edListRender() {
+  var sel = document.getElementById('ed-list'); if (!sel) return;
+  var keys = Object.keys(P.ov || {}).sort();
+  var kind = { num:'날짜', hname:'공휴일', lunar:'음력' };
+  sel.innerHTML = '<option value="">편집한 글자 (' + keys.length + ')</option>' + keys.map(function(k){
+    var p = k.split('|'), d = p[0].split('-'), o = P.ov[k], tags = [];
+    if (o.hide) tags.push('숨김'); if (o.dx || o.dy) tags.push('이동'); if (o.fs) tags.push('크기'); if (o.t !== undefined) tags.push('글자');
+    return '<option value="' + k + '"' + (k === edSel ? ' selected' : '') + '>' + d[0].slice(2) + '.' + (+d[1]) + '.' + (+d[2]) + ' ' + kind[p[1]] + ' · ' + tags.join('·') + '</option>';
+  }).join('');
+}
+function edPickList(k) {
+  if (!k) return;
+  var parts = k.split('|'), d = parts[0].split('-');
+  // 그 달이 화면에 없으면 선택한 칸을 그 달로 이동
+  if (!edEl(k) && !(P.ov[k] && P.ov[k].hide)) {
+    var t = new Date(), off = (+d[0]) * 12 + (d[1] - 1) - (t.getFullYear() * 12 + t.getMonth());
+    if (isCont()) scrollToMonth(off); else { SLOTS[sel].offset = off; renderSlot(sel); saveAll(); updateNavLabel(); }
+  }
+  edSelect(k);
+  var el = edEl(k); if (el) el.scrollIntoView({ block:'center' });
+}
+function edResetCell() {
+  if (!edSel || !P.ov) return;
+  var date = edSel.split('|')[0];
+  ED_TYPES.forEach(function(t){ delete P.ov[date + '|' + t]; });
+  edRefresh(edSel);
+}
+function edResetMonth() {
+  if (!edSel || !P.ov) return;
+  var ym = edSel.slice(0, 7), n = 0;
+  Object.keys(P.ov).forEach(function(k){ if (k.slice(0, 7) === ym) { delete P.ov[k]; n++; } });
+  var k = edSel; saveAll();
+  if (isCont()) contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
+  else SLOTS.forEach(function(_, i){ renderSlot(i); });
+  edSelect(k);
 }
 function edOv(key) { if (!P.ov) P.ov = {}; return P.ov[key] || (P.ov[key] = {}); }
 function edRefresh(key) {
