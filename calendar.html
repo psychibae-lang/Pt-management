@@ -124,6 +124,11 @@
   /* 칸 높이가 부족하면 공휴일 이름을 날짜 옆으로 */
   .hn-side .cal-day { display:flex; align-items:flex-start; gap:0.3em; }
   .hn-side .cal-day .hname { position:static; margin-top:0.15em; flex:1 1 auto; min-width:0; }
+  /* 옆 자리가 너무 좁은 칸만 다시 날짜 아래로 */
+  .hn-side .cal-day.hn-below { display:block; }
+  .hn-side .cal-day.hn-below .hname { position:absolute; margin-top:0; }
+  /* 공휴일 이름에 '/'를 넣으면 그 자리에서 줄바꿈 */
+  .cal-day .hname .hn-t { white-space:pre-line; }
   .cal-day.sat .num { color:#3b82f6; }
   .cal-day.sun .num, .cal-day.holiday .num { color:#ef4444; }
   .cal-day.other .num { color:#dcdcdc; }
@@ -790,13 +795,22 @@ function fitBoxInner(box, s) {
     for (var j = 0; j < cells.length; j++) if (!holidayFits(cells[j], true)) { box.classList.add('hn-side'); break; }
   }
   var side = box.classList.contains('hn-side');
+  cells.forEach(function(c){ c.classList.remove('hn-below'); });
+  if (side) {
+    // 날짜 옆 자리가 좁아 이름이 3줄 이상으로 쪼개지면(예: 부/처/님/오…), 그 칸만 날짜 아래로
+    cells.forEach(function(c){
+      var h = c.querySelector('.hname'); if (!h || h.style.display === 'none') return;
+      var lh = parseFloat(getComputedStyle(h).lineHeight) || parseFloat(getComputedStyle(h).fontSize) * 1.2;
+      if (h.offsetHeight > lh * 2.3) c.classList.add('hn-below');
+    });
+  }
   // 공휴일 이름과 음력이 같은 칸이면 이름이 음력 글자를 덮지 않게
   for (var a = 0; a < cells.length; a++) {
     var hn = cells[a].querySelector('.hname'), lu = cells[a].querySelector('.lunar');
     if (!hn) continue;
     if (lu && lu.style.display === 'none') lu = null;
     hn.style.right = ''; hn.style.bottom = '';
-    if (!lu || side) continue;
+    if (!lu || (side && !cells[a].classList.contains('hn-below'))) continue;
     // 한 줄로 나란히 들어가면 옆에, 안 들어가면 공휴일 이름을 음력 위 줄로 올림 (이름이 세로로 쪼개지지 않게)
     hn.style.whiteSpace = 'nowrap';
     var need = hn.scrollWidth + lu.offsetWidth + 10;
@@ -1095,7 +1109,7 @@ function applyOv(box) {
       setMove(el, 0, 0); el.removeAttribute('data-ovfs'); el.removeAttribute('data-ovmv');
       if (t !== 'num') { el.style.fontSize = ''; el.style.display = ''; }
       if (!o) return;
-      if (o.t !== undefined && t !== 'num') (el.querySelector('.hn-t') || el).textContent = o.t;
+      if (o.t !== undefined && t !== 'num') (el.querySelector('.hn-t') || el).textContent = (t === 'hname') ? o.t.replace(/\s*\/\s*/g, '\n') : o.t;
       if (o.fs) { el.style.fontSize = o.fs + 'px'; el.setAttribute('data-ovfs', '1'); }
       if (o.hide) el.style.display = 'none';
       if (o.dx || o.dy) el.setAttribute('data-ovmv', '1');
