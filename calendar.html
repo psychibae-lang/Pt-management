@@ -211,7 +211,8 @@
 
   /* ===== 인쇄 ===== */
   @media print {
-    body { background:#fff; padding:0; }
+    html, body { background:#fff; padding:0 !important; margin:0 !important; height:auto !important; }
+    .stage, #page-wrap { overflow:hidden; }
     .toolbar, .settings, .hint, .cal-resize-handle, .show-bar { display:none !important; }
     .stage { display:block; }
     html { --z:1 !important; }
@@ -694,7 +695,9 @@ function applyPage() {
   });
   var st = document.getElementById('page-style');
   if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
-  st.textContent = '@page { size:' + P.w + 'mm ' + P.h + 'mm; margin:0; }';
+  // 인쇄 시 용지보다 아주 조금 작게 → 반올림 오차로 빈 2쪽이 생기지 않게
+  st.textContent = '@page { size:' + P.w + 'mm ' + P.h + 'mm; margin:0; }' +
+    '@media print { #page { width:' + (P.w - 0.5) + 'mm !important; height:' + (P.h - 0.5) + 'mm !important; } }';
   var names = { A4L:'A4 가로', A4P:'A4 세로', A3:'A3 세로', A3L:'A3 가로', A2:'A2', custom:'사용자 지정' };
   document.getElementById('hint').textContent =
     (names[P.paper] || '') + ' ' + Math.round(P.w) + '×' + Math.round(P.h) + 'mm · ' +
@@ -1070,7 +1073,8 @@ function buildCont(keepOffset) {
   contRange = { from: target - 3, to: target + 8 };
   var st = document.getElementById('page-style');
   if (!st) { st = document.createElement('style'); st.id = 'page-style'; document.head.appendChild(st); }
-  st.textContent = '@page { size:' + P.cw + 'mm ' + P.ch + 'mm; margin:0; }';
+  st.textContent = '@page { size:' + P.cw + 'mm ' + P.ch + 'mm; margin:0; }' +
+    '@media print { .cont .cal-box { width:' + (P.cw - 0.5) + 'mm !important; height:' + (P.ch - 0.5) + 'mm !important; } .cont .cbw { width:auto !important; height:auto !important; } }';
   document.getElementById('n-w').value = Math.round(P.cw);
   document.getElementById('n-h').value = Math.round(P.ch);
   document.getElementById('s-zoom').value = P.zoom;
