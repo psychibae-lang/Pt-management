@@ -1230,8 +1230,13 @@ function edSelect(key) {
 function edListRender() {
   var sel = document.getElementById('ed-list'); if (!sel) return;
   var keys = Object.keys(P.ov || {}).sort();
+  var hols = Object.keys(P.hol || {}).sort();
   var kind = { num:'날짜', hname:'공휴일', lunar:'음력' };
-  sel.innerHTML = '<option value="">편집한 글자 (' + keys.length + ')</option>' + keys.map(function(k){
+  var holOpts = hols.map(function(dk){
+    var d = dk.split('-'), v = P.hol[dk];
+    return '<option value="' + dk + '|num">' + d[0].slice(2) + '.' + (+d[1]) + '.' + (+d[2]) + ' 날짜 · ' + (v === false ? '평일로 지정' : '빨간 날 지정 "' + v + '"') + '</option>';
+  }).join('');
+  sel.innerHTML = '<option value="">편집한 글자 (' + (keys.length + hols.length) + ')</option>' + holOpts + keys.map(function(k){
     var p = k.split('|'), d = p[0].split('-'), o = P.ov[k], tags = [];
     if (o.hide) tags.push('숨김'); if (o.dx || o.dy) tags.push('이동'); if (o.fs) tags.push('크기'); if (o.t !== undefined) tags.push('글자');
     return '<option value="' + k + '"' + (k === edSel ? ' selected' : '') + '>' + d[0].slice(2) + '.' + (+d[1]) + '.' + (+d[2]) + ' ' + kind[p[1]] + ' · ' + tags.join('·') + '</option>';
@@ -1241,7 +1246,7 @@ function edPickList(k) {
   if (!k) return;
   var parts = k.split('|'), d = parts[0].split('-');
   // 그 달이 화면에 없으면 선택한 칸을 그 달로 이동
-  if (!edEl(k) && !(P.ov[k] && P.ov[k].hide)) {
+  if (!edEl(k) && !(P.ov && P.ov[k] && P.ov[k].hide)) {
     var t = new Date(), off = (+d[0]) * 12 + (d[1] - 1) - (t.getFullYear() * 12 + t.getMonth());
     if (isCont()) scrollToMonth(off); else { SLOTS[sel].offset = off; renderSlot(sel); saveAll(); updateNavLabel(); }
   }
@@ -1252,12 +1257,14 @@ function edResetCell() {
   if (!edSel || !P.ov) return;
   var date = edSel.split('|')[0];
   ED_TYPES.forEach(function(t){ delete P.ov[date + '|' + t]; });
+  if (P.hol) delete P.hol[date];   // 직접 지정한 빨간 날/평일도 원래대로
   edRefresh(edSel);
 }
 function edResetMonth() {
   if (!edSel || !P.ov) return;
   var ym = edSel.slice(0, 7), n = 0;
   Object.keys(P.ov).forEach(function(k){ if (k.slice(0, 7) === ym) { delete P.ov[k]; n++; } });
+  Object.keys(P.hol || {}).forEach(function(k){ if (k.slice(0, 7) === ym) delete P.hol[k]; });
   var k = edSel; saveAll();
   if (isCont()) contBoxes().forEach(function(b){ renderBox(b, P.cs, +b.getAttribute('data-o')); });
   else SLOTS.forEach(function(_, i){ renderSlot(i); });
@@ -1299,7 +1306,11 @@ function edHoliday(mode) {
   var date = edSel.split('|')[0];
   if (!P.hol) P.hol = {};
   if (mode === null) delete P.hol[date];
-  else if (mode) P.hol[date] = document.getElementById('ed-hol').value.trim() || '공휴일';
+  else if (mode) {
+    var dd = date.split('-'), wd = new Date(+dd[0], dd[1] - 1, +dd[2]).getDay();
+    var wr = P.wk && P.wk[wd];
+    P.hol[date] = document.getElementById('ed-hol').value.trim() || (wr && wr.mode === 'name' ? wr.name : '공휴일');
+  }
   else P.hol[date] = false;
   edRefresh(edSel);
 }
