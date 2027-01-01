@@ -514,6 +514,10 @@ tr:last-child td{border-bottom:none;}tr:hover td{background:#fafbff;}
       <button class="btn btn-primary" onclick="searchPatient(true)">🔍 조회</button>
     </div>
     <div id="searchStatus" class="hidden" style="margin-top:10px;"></div>
+    <div id="uslBar" style="margin-top:8px;display:flex;align-items:center;gap:10px;font-size:12px;color:#666;">
+      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="uslToggle" onchange="uslSetEnabled(this.checked)"> 의사랑 연동</label>
+      <span id="uslState"></span>
+    </div>
   </div>
 
   <div class="card hidden" id="patientCard">
@@ -8035,6 +8039,172 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   if(document.body) build(); else document.addEventListener('DOMContentLoaded',build);
   applyAll(); document.addEventListener('DOMContentLoaded',applyAll);
+})();
+</script>
+<script id="uisarang-link">
+// ── 의사랑 연동: 같은 PC의 '의사랑 연동 도우미'(127.0.0.1:47651)에서 차트번호를 받아 진료-환자조회 자동 조회 ──
+// 도우미는 차트번호와 상태만 알려 준다. 이 PC 안에서만 오가며 다른 곳으로 보내지 않는다.
+(function(){
+  var HELPER='http://127.0.0.1:47651/chart';
+  var LS='usl_enabled';
+  var enabled=false, leader=false, lastId=null, busy=false, lastOkAt=0, lastState=null;
+  var snap=null, pending=null, ticker=null, lostShown=false;
+
+  var css=document.createElement('style');
+  css.textContent='.usl-stale{outline:3px solid #e53e3e!important;outline-offset:2px;}'
+    +'#uslBanner{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;max-width:620px;width:calc(100% - 40px);box-sizing:border-box;'
+    +'padding:12px 40px 12px 14px;border-radius:10px;font-size:14px;line-height:1.55;box-shadow:0 6px 24px rgba(0,0,0,.25);}'
+    +'#uslBanner.usl-error{background:#fff0f0;border:2px solid #e53e3e;color:#9b1c1c;}'
+    +'#uslBanner.usl-warn{background:#fff8e6;border:2px solid #e0a100;color:#7a5200;}'
+    +'#uslBanner.usl-info{background:#f2f6ff;border:2px solid #7f9cf5;color:#2a3f8f;}'
+    +'#uslBanner button.usl-act{margin:8px 8px 0 0;padding:6px 12px;border-radius:6px;border:1px solid currentColor;background:#fff;color:inherit;cursor:pointer;font-size:13px;}'
+    +'#uslBanner .usl-x{position:absolute;right:10px;top:8px;border:none;background:none;font-size:18px;cursor:pointer;color:inherit;}';
+  document.head.appendChild(css);
+
+  // 화면에 보이는 환자의 입력값 (약물 표는 _drugsChanged 로 따로 확인)
+  function formState(){
+    var out=[];
+    ['patientCard','visitForm'].forEach(function(id){
+      var root=document.getElementById(id); if(!root) return;
+      root.querySelectorAll('input,textarea,select,[data-val]').forEach(function(el){
+        if(el.closest('#piDrugArea')) return;
+        var v;
+        if(el.matches('input,textarea,select')){
+          if(el.type==='file'||el.type==='button'||el.type==='submit') return;
+          v=(el.type==='checkbox'||el.type==='radio')?(el.checked?'1':'0'):el.value;
+        } else v=el.dataset.val;
+        out.push((el.id||el.name||el.tagName)+'='+v);
+      });
+    });
+    return out.join('\u0001');
+  }
+  function isDirty(){
+    if(!_currentChart) return false;
+    if(_drugsChanged) return true;
+    return snap!==null && formState()!==snap;
+  }
+  function markStale(on){
+    ['patientCard','visitForm'].forEach(function(id){var el=document.getElementById(id); if(el) el.classList.toggle('usl-stale',!!on);});
+  }
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function hideBanner(){var b=document.getElementById('uslBanner'); if(b) b.remove();}
+  function showBanner(kind,html,actions){
+    hideBanner();
+    var b=document.createElement('div'); b.id='uslBanner'; b.className='usl-'+(kind==='lost'?'error':kind); b.dataset.kind=kind;
+    b.innerHTML=html;
+    var row=document.createElement('div');
+    (actions||[]).forEach(function(a){
+      var btn=document.createElement('button'); btn.className='usl-act'; btn.textContent=a[0]; btn.onclick=a[1]; row.appendChild(btn);
+    });
+    b.appendChild(row);
+    var x=document.createElement('button'); x.className='usl-x'; x.textContent='×'; x.title='닫기'; x.onclick=hideBanner; b.appendChild(x);
+    document.body.appendChild(b);
+  }
+  function go(chart){
+    pending=null; hideBanner(); markStale(false);
+    goToPatient(chart);
+  }
+
+  function apply(st){
+    var cur=_currentChart;
+    if(st.status==='ok' && /^\d{1,8}$/.test(st.chart||'')){
+      var c=st.chart;
+      if(c===cur && document.getElementById('pChartNo').value.trim()===c){ pending=null; hideBanner(); markStale(false); return; }
+      if(cur && isDirty()){
+        pending=c; markStale(true);
+        showBanner('warn','의사랑에서 <b>차트 '+esc(c)+'</b> 환자를 선택했습니다.<br>지금 화면(<b>차트 '+esc(cur)+'</b>)에 저장하지 않은 내용이 있어서 넘어가지 않았습니다. 저장하면 자동으로 넘어갑니다.',
+          [['저장하지 않고 차트 '+c+'(으)로 이동',function(){go(c);}]]);
+        return;
+      }
+      go(c);
+    } else if(st.status==='fail'){
+      pending=null; markStale(!!cur);
+      showBanner('error','⚠ 의사랑에서 환자가 바뀌었지만 <b>차트번호를 읽지 못했습니다.</b>'
+        +(cur?'<br>지금 화면은 <b>이전 환자(차트 '+esc(cur)+')</b>입니다.':'')+'<br>차트번호를 직접 입력해 조회해 주세요.');
+    } else if(st.status==='empty'){
+      pending=null;
+      if(cur){ markStale(true); showBanner('info','의사랑에서 선택된 환자가 없습니다. 지금 화면은 <b>차트 '+esc(cur)+'</b>입니다.'); }
+    }
+  }
+
+  // 조회가 끝날 때마다: 그때의 입력값을 기준으로 삼고, 보류 중인 이동을 처리
+  var origSearch=window.searchPatient;
+  window.searchPatient=async function(){
+    var r=await origSearch.apply(this,arguments);
+    snap=formState();
+    if(pending && pending!==_currentChart){
+      if(!isDirty()){ var p=pending; setTimeout(function(){ if(pending===p) go(p); },0); }
+    } else {
+      pending=null; hideBanner(); markStale(false);
+    }
+    return r;
+  };
+
+  function setStateText(){
+    var el=document.getElementById('uslState'); if(!el) return;
+    if(!enabled){ el.textContent=''; return; }
+    if(!leader){ el.textContent='다른 탭에서 연동 중'; el.style.color='#999'; return; }
+    if(Date.now()-lastOkAt>=4000){
+      el.textContent='○ 연동 도우미 연결 안 됨'; el.style.color='#999';
+      // 연결돼 있다가 끊기면: 의사랑에서 환자를 바꿔도 따라가지 않으므로 알림
+      if(lastOkAt && !lostShown){ lostShown=true; showBanner('lost','⚠ 의사랑 연동 도우미와 연결이 끊겼습니다. 지금은 의사랑에서 환자를 바꿔도 이 화면이 따라가지 않습니다.'+(_currentChart?'<br>지금 화면은 <b>차트 '+esc(_currentChart)+'</b>입니다.':'')); }
+      return;
+    }
+    if(lostShown){ lostShown=false; var lb=document.getElementById('uslBanner'); if(lb && lb.dataset.kind==='lost') hideBanner(); }
+    var s=lastState||{};
+    el.style.color='#18a97a';
+    el.textContent='● 연결됨'+(s.status==='ok'?' · 의사랑 차트 '+s.chart:s.status==='fail'?' · 번호 읽기 실패':s.status==='empty'?' · 선택된 환자 없음':s.status==='none'?' · 의사랑 꺼짐':'');
+  }
+
+  function tick(){
+    if(!enabled||!leader||busy) return;
+    busy=true;
+    var ctl=('AbortController' in window)?new AbortController():null;
+    var t=setTimeout(function(){ if(ctl) ctl.abort(); },2000);
+    fetch(HELPER,{cache:'no-store',signal:ctl?ctl.signal:undefined})
+      .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function(st){
+        if(!st||st.app!=='uisarang-link') throw new Error('bad');
+        lastOkAt=Date.now(); lastState=st;
+        var id=st.boot+':'+st.seq;
+        if(id!==lastId){ lastId=id; apply(st); }
+      })
+      .catch(function(){})
+      .then(function(){ clearTimeout(t); busy=false; setStateText(); });
+  }
+
+  // 창이 가려져도 느려지지 않도록 Worker 로 0.5초마다 깨움
+  function startTicker(){
+    if(ticker) return;
+    try{
+      var w=new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},500);'],{type:'text/javascript'})));
+      w.onmessage=tick; ticker={stop:function(){w.terminate();}};
+    }catch(e){
+      var iv=setInterval(tick,500); ticker={stop:function(){clearInterval(iv);}};
+    }
+  }
+  function stopTicker(){ if(ticker){ ticker.stop(); ticker=null; } }
+
+  // 같은 PC에서 탭이 여러 개면 한 탭만 연동
+  var lockAsked=false;
+  function askLeader(){
+    if(lockAsked) return; lockAsked=true;
+    if(navigator.locks && navigator.locks.request){
+      navigator.locks.request('uisarang-link-leader',function(){ leader=true; lastId=null; setStateText(); return new Promise(function(){}); });
+    } else leader=true;
+  }
+
+  window.uslSetEnabled=function(on){
+    enabled=!!on;
+    try{ localStorage.setItem(LS,enabled?'1':'0'); }catch(e){}
+    var cb=document.getElementById('uslToggle'); if(cb) cb.checked=enabled;
+    if(enabled){ lastId=null; askLeader(); startTicker(); tick(); }
+    else { stopTicker(); hideBanner(); markStale(false); pending=null; lastOkAt=0; lostShown=false; }
+    setStateText();
+  };
+  setInterval(setStateText,2000);
+  var saved=false; try{ saved=localStorage.getItem(LS)==='1'; }catch(e){}
+  if(saved) window.uslSetEnabled(true);
 })();
 </script>
 </body>
